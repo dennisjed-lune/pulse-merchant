@@ -2247,6 +2247,7 @@ render();
     programmesOf: function (bank) { return ((state && state.programmes) || []).filter(function (p) { return !bank || p.bank === bank; }); },
     bankStart: function (offerId, bank, from, by) { return after(rpc('pulse_bank_start', { p_offer: offerId, p_bank: bank || 'Nova Bank', p_from: from, p_by: by || null })); },
     activate: function (offerId, bank, customer, on) { return after(rpc('pulse_activate', { p_offer: offerId, p_bank: bank || 'Nova Bank', p_customer: customer, p_on: !!on })); },
+    customerActivations: function (customer) { return rpc('pulse_customer_activations', { p_customer: customer }); },   // one wallet customer's activations (010)
     activations: function (offerId, bank) { return (state && state.actBy && state.actBy[offerId + '|' + (bank || 'Nova Bank')]) || 0; },
     toggle: function (what, id, on) { return after(rpc('pulse_toggle', { p_what: what, p_id: id, p_on: !!on })); },
     newRequest: function (p) { return after(rpc('pulse_new_request', { p: p })); },
@@ -2276,13 +2277,13 @@ render();
     startOf: function (offer, bank) { var o = offer.id ? offer : (state && state.offerById[offer]) || {}, r = S.bankRow(o, bank); return (r && r.start_date) || o.start_date; },
     bankRow: function (offer, bank) { return ((state && state.banksByOffer[offer.id || offer]) || []).filter(function (b) { return b.bank === (bank || 'Nova Bank'); })[0] || null; },
     partnerOn: function (o) { return !o.partner || o.partner.enabled !== false; },
-    /* What a Nova Bank customer sees in the wallet: CLO offers Nova accepted or runs, and affiliate,
+    /* What a Nova Bank customer sees in the wallet: CLO offers Nova runs (live at Nova), and affiliate,
        promo and redemption items that are on, all with their partner on. */
     walletOffers: function (bank) {
       if (!state) return [];
       return state.offers.filter(function (o) {
         if (!S.partnerOn(o)) return false;
-        if (o.kind === 'clo') { var r = S.bankRow(o, bank); return !!r && (r.status === 'accepted' || r.status === 'live'); }
+        if (o.kind === 'clo') { var r = S.bankRow(o, bank); return !!r && r.status === 'live'; }   // a scheduled offer shows from its start date (010)
         return o.enabled;
       });
     },
