@@ -2261,6 +2261,8 @@ render();
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { return j.earnings || []; });
     },
     customerActivations: function (customer) { return rpc('pulse_customer_activations', { p_customer: customer }); },   // one wallet customer's activations (010)
+    giftcardOrder: function (o) { return rpc('pulse_giftcard_order', { p: o }); },   // buys a gift card with points (015)
+    giftcardsOf: function (customer) { return rpc('pulse_giftcards_of', { p_customer: customer }); },   // the customer's gift cards and codes (015)
     activations: function (offerId, bank) { return (state && state.actBy && state.actBy[offerId + '|' + (bank || 'Nova Bank')]) || 0; },
     toggle: function (what, id, on) { return after(rpc('pulse_toggle', { p_what: what, p_id: id, p_on: !!on })); },
     newRequest: function (p) { return after(rpc('pulse_new_request', { p: p })); },
