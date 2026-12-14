@@ -269,7 +269,7 @@ const BSEED = {
 };
 const BST = { live: 'Live', completed: 'Ended', rejected: 'Rejected', in_review: 'In review', scheduled: 'Scheduled' };
 const BCLS = { Live: 'bg-[#cee0db] text-primary-500', Scheduled: 'bg-[#dbeafe] text-[#155dfc]', 'In review': 'bg-[#fef3c6] text-[#e17100]', Ended: 'bg-gray-100 text-gray-800', Rejected: 'bg-[#ffe0e1] text-[#e60000]' };
-const banksOf = (c) => (BSEED[c.id] ? BSEED[c.id].map(([n, st, reason]) => ({ n, st, reason: reason || '' })) : c.bank ? [{ n: c.bank, st: BST[c.status] || 'Live', reason: c.status === 'rejected' ? (c.reason || '') : '' }] : []);
+const banksOf = (c) => (window.__PS_BANKS && window.__PS_BANKS(c)) || (BSEED[c.id] ? BSEED[c.id].map(([n, st, reason]) => ({ n, st, reason: reason || '' })) : c.bank ? [{ n: c.bank, st: BST[c.status] || 'Live', reason: c.status === 'rejected' ? (c.reason || '') : '' }] : []);
 const bankNames = (c) => banksOf(c).map((b) => b.n);
 const bBadge = (st) => `<div data-slot="badge" class="inline-flex items-center justify-center rounded-full border w-fit whitespace-nowrap shrink-0 overflow-hidden gap-1 border-transparent px-1.5 py-1 text-xs font-semibold ${BCLS[st] || BCLS.Ended}"><span class="size-1.5 shrink-0 rounded-full bg-current"></span> ${esc(st)}</div>`;
 const banksCell = (c) => {
@@ -1732,7 +1732,7 @@ const render = (keepScroll) => {
 };
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 window.__M_RENDER = render; window.__M_UI = () => UI;
-window.__M_H = { DB: () => DB, esc, ic, badge, logoImg, chBadge, menu: (...a) => menu(...a), fmtMDY, maData, maCampaigns, MA_ASOF };
+window.__M_H = { toast: (...a) => toast(...a), DB: () => DB, esc, ic, badge, logoImg, chBadge, menu: (...a) => menu(...a), fmtMDY, maData, maCampaigns, MA_ASOF };
 window.addEventListener('hashchange', () => render());
 
 /* ------------------------------------------------------------------ floating layer: menus, calendar */
@@ -2023,7 +2023,7 @@ document.addEventListener('submit', (e) => {
     DB.campaigns.unshift({ id, ...wizAsCampaign(w), name: w.name.trim(), status: 'in_review', bank: null, location: 'UAE', created: new Date().toISOString(), updated: new Date().toISOString(), end: w.end || null });
     if (w.draftId) DB.drafts = DB.drafts.filter((d) => d.id !== w.draftId);
     save();
-    successDialog(' Campaign submitted successfully! ', `"${esc(w.name.trim())}" has been submitted to the bank for review. Once the bank approves the campaign, it will go live and become available to eligible customers.`, [{ label: ' Go to Campaign ', href: '#/campaigns', primary: true }]);
+    successDialog(' Campaign submitted successfully! ', `"${esc(w.name.trim())}" is with Lune. Lune reviews it, then each bank approves it. It goes live at each bank after that bank approves it.`, [{ label: ' Go to Campaign ', href: '#/campaigns', primary: true }]);
   }
   if (kind === 'bw') {
     const w = UI.bw; w.err = validateBW(w);
@@ -2170,5 +2170,295 @@ render();
     .observe(document.documentElement, { childList: true, subtree: true });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', clean); else clean();
 })();
-</script></body>
+</script>
+<script id="pulse-store">
+/* Pulse demo store client (Dec 2026). One data set for Pulse Admin, LuneHub and the wallet demo.
+   Reads the whole state from Supabase with one call, then checks one version number every few seconds.
+   Every change goes through fixed moves (pulse_move, pulse_toggle, pulse_new_request, pulse_reset).
+   Add ?offline to the page URL to use only the app's built-in data. */
+(function () {
+  if (window.PulseStore) return;
+  var CFG = { url: 'https://ycdtuebjuczbgizlergv.supabase.co', key: 'sb_publishable_KQA7qbKUN36lmrsEUK0LDA_aRauCKsX' };
+  var CACHE = 'pulse-store-cache-v1', POLL = 3000;
+  var off = /[?&]offline(=|&|$)/.test(location.search);
+  var subs = [], state = null, version = 0, busy = false, hubP = null;
+
+  function rpc(name, body) {
+    return fetch(CFG.url + '/rest/v1/rpc/' + name, {
+      method: 'POST', cache: 'no-store',
+      headers: { apikey: CFG.key, Authorization: 'Bearer ' + CFG.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.message || ('HTTP ' + r.status)); return j; });
+    });
+  }
+  function index(s) {
+    s.brandById = {}; s.partnerById = {}; s.offerById = {}; s.banksByOffer = {};
+    s.brands.forEach(function (b) { s.brandById[b.id] = b; });
+    s.partners.forEach(function (p) { s.partnerById[p.id] = p; });
+    s.offers.forEach(function (o) { s.offerById[o.id] = o; o.brand = s.brandById[o.brand_id] || { name: o.brand_id }; o.partner = s.partnerById[o.partner_id] || null; });
+    s.offer_banks.forEach(function (b) { (s.banksByOffer[b.offer_id] = s.banksByOffer[b.offer_id] || []).push(b); });
+    s.actBy = {}; (s.activations || []).forEach(function (a) { s.actBy[a.offer_id + '|' + a.bank] = +a.n || 0; });   // wallet activations (005)
+    byDate(s);
+    return s;
+  }
+  /* A CLO offer goes live on its start date once a bank has accepted it, and ends after its end date.
+     The database keeps the accepted state. Every app reads the same dates, so all three show the same status. */
+  function byDate(s) {
+    var today = s.today || new Date().toISOString().slice(0, 10);
+    s.offers.forEach(function (o) {
+      if (o.kind !== 'clo') return;
+      var rows = s.banksByOffer[o.id] || [], ended = !!o.end_date && o.end_date < today;
+      rows.forEach(function (b) {
+        var st = b.start_date || o.start_date, started = !!st && st <= today;   // a bank can set its own start date (004)
+        if ((b.status === 'accepted' || b.status === 'live') && ended) b.status = 'ended';
+        else if (b.status === 'accepted' && started) b.status = 'live';
+      });
+      var run = rows.some(function (b) { return b.status === 'live'; }), wait = rows.some(function (b) { return b.status === 'accepted'; });
+      if ((o.status === 'Offer scheduled' || o.status === 'Offer live') && rows.length) {
+        o.status = run ? 'Offer live' : wait ? 'Offer scheduled' : rows.some(function (b) { return b.status === 'ended'; }) ? 'Offer completed' : o.status;
+      }
+    });
+  }
+  function set(s, from) {
+    state = index(s); version = s.version;
+    try { if (from !== 'cache') localStorage.setItem(CACHE, JSON.stringify(s)); } catch (e) {}
+    subs.forEach(function (fn) { try { fn(state, from); } catch (e) { console.error('[PulseStore] subscriber', e); } });
+  }
+  function load() { return rpc('pulse_state').then(function (s) { set(s, 'live'); return state; }); }
+  function poll() {
+    if (busy || document.hidden) return;
+    busy = true;
+    rpc('pulse_version').then(function (v) { if (v !== version) return load(); })
+      .catch(function () {}).then(function () { busy = false; });
+  }
+  function after(p) { return p.then(function (r) { return load().then(function () { return r; }); }); }
+
+  var S = window.PulseStore = {
+    config: CFG, offline: off,
+    get state() { return state; },
+    /* fn(state, 'cache'|'live') runs now if data is there, and after every change */
+    subscribe: function (fn) { subs.push(fn); if (state) fn(state, 'cache'); return function () { subs = subs.filter(function (x) { return x !== fn; }); }; },
+    refresh: load,
+    move: function (offerId, action, args) { return after(rpc('pulse_move', { p_offer: offerId, p_action: action, p_args: args || {} })); },
+    /* The bank moves its own start date of an accepted offer. Today = go live now. */
+    /* Programmes (006): Pulse Admin sends the whole programme record, tiers included. LuneHub and the wallet read state.programmes. */
+    saveProgramme: function (p, by) { return after(rpc('pulse_programme_save', { p_id: p.id, p_data: p, p_by: by || null })); },
+    programmesOf: function (bank) { return ((state && state.programmes) || []).filter(function (p) { return !bank || p.bank === bank; }); },
+    bankStart: function (offerId, bank, from, by) { return after(rpc('pulse_bank_start', { p_offer: offerId, p_bank: bank || 'Nova Bank', p_from: from, p_by: by || null })); },
+    activate: function (offerId, bank, customer, on) { return after(rpc('pulse_activate', { p_offer: offerId, p_bank: bank || 'Nova Bank', p_customer: customer, p_on: !!on })); },
+    activations: function (offerId, bank) { return (state && state.actBy && state.actBy[offerId + '|' + (bank || 'Nova Bank')]) || 0; },
+    toggle: function (what, id, on) { return after(rpc('pulse_toggle', { p_what: what, p_id: id, p_on: !!on })); },
+    newRequest: function (p) { return after(rpc('pulse_new_request', { p: p })); },
+    /* The merchant group the merchant portal signs in as. It runs every CLO request (CR-); sourced offers (SO-) come from partners. */
+    MERCHANT: { name: 'Gulf Lifestyle Group', legal: 'Gulf Lifestyle Group LLC', web: 'gulflifestyle.ae' },
+    merchantOffer: function (o) { return o.kind === 'clo' && /^CR-/.test(o.id); },
+    reset: function () { return rpc('pulse_reset').then(function (s) { set(s, 'live'); return state; }); },
+    /* Audience: the Nova Bank customers that a targeting (cards, include rows, exclude rows) selects, from the shared
+       customers and transactions. Returns { groups: [[card mask, customers]], removed: [...], samples: [ids] }. */
+    audience: function (tg, mask) { return rpc('pulse_audience', { p_tg: tg || {}, p_mask: mask || 0 }); },
+    setTargeting: function (offerId, tg) { return after(rpc('pulse_set_targeting', { p_offer: offerId, p_tg: tg })); },
+    hub: function () { return hubP || (hubP = rpc('pulse_hub_meta').catch(function (e) { hubP = null; throw e; })); },
+    /* Card counts from audience groups: bit (1 << (card id - 1)) for each card product */
+    reach: function (groups, sel) {
+      var r = { customers: 0, cards: 0, byCard: {} };
+      (groups || []).forEach(function (g) {
+        var m = g[0], n = g[1], hit = m & sel; if (!hit) return;
+        r.customers += n;
+        for (var id = 1; id <= 16; id++) if (hit & (1 << (id - 1))) { r.cards += n; r.byCard[id] = (r.byCard[id] || 0) + n; }
+      });
+      return r;
+    },
+    maskOf: function (ids) { return (ids || []).reduce(function (m, id) { return m | (1 << (id - 1)); }, 0); },
+    tgKey: function (tg) { tg = tg || {}; return JSON.stringify([tg.inc || [], tg.exc || []]); },
+    /* helpers */
+    logo: function (domain, size) { return 'https://img.logo.dev/' + domain + '?token=pk_PCfI5A2ISc2tZmQNIql7Ww&size=' + (size || 128) + '&format=png&retina=true'; },
+    startOf: function (offer, bank) { var o = offer.id ? offer : (state && state.offerById[offer]) || {}, r = S.bankRow(o, bank); return (r && r.start_date) || o.start_date; },
+    bankRow: function (offer, bank) { return ((state && state.banksByOffer[offer.id || offer]) || []).filter(function (b) { return b.bank === (bank || 'Nova Bank'); })[0] || null; },
+    partnerOn: function (o) { return !o.partner || o.partner.enabled !== false; },
+    /* What a Nova Bank customer sees in the wallet: CLO offers Nova accepted or runs, and affiliate,
+       promo and redemption items that are on, all with their partner on. */
+    walletOffers: function (bank) {
+      if (!state) return [];
+      return state.offers.filter(function (o) {
+        if (!S.partnerOn(o)) return false;
+        if (o.kind === 'clo') { var r = S.bankRow(o, bank); return !!r && (r.status === 'accepted' || r.status === 'live'); }
+        return o.enabled;
+      });
+    },
+    /* One catalogue item for each redemption offer. Pulse Admin and LuneHub show the same items. */
+    catalogueItem: function (o) {
+      var ygg = o.partner_id === 'ygg', vals = (o.meta && o.meta.values) || [100], p = o.partner || {};
+      return { id: o.id, supId: o.partner_id, supName: p.name || (ygg ? 'YouGotaGift' : 'Cosmo Points'),
+        sku: (ygg ? 'YGG-' : 'CP-') + o.brand_id.toUpperCase().slice(0, 4) + '-AE',
+        name: ygg ? o.brand.name + ' gift card' : o.brand.name + ' miles and stays',
+        cat: ygg ? 'Gift cards' : (o.meta && o.meta.category === 'Hotels' ? 'Hotels' : 'Airlines'),
+        mkt: 'UAE', cur: 'AED', val: vals[0], pts: vals[0] * 100, av: 'Available', from: (state && state.today) || o.start_date, to: '2027-12-31' };
+    },
+    daysFrom: function (iso) { var t = new Date(state && state.today || Date.now()); t.setHours(0, 0, 0, 0); return Math.round((new Date(iso + 'T00:00:00') - t) / 864e5); }
+  };
+
+  if (off) return;
+  try { var c = JSON.parse(localStorage.getItem(CACHE) || 'null'); if (c && c.offers) set(c, 'cache'); } catch (e) {}
+  S.ready = load().catch(function (e) { console.warn('[PulseStore] using cached or built-in data:', e.message); return state; });
+  setInterval(poll, POLL);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+})();
+
+/* Merchant portal adapter (pulse-merchant). The merchant portal signs in as one merchant group, PS.MERCHANT.
+   Its brands and campaigns come from the store: every CLO request (CR-) and the brand it runs for. A campaign the
+   merchant submits goes to the store with pulse_new_request, so Pulse Admin sees it in its request queue.
+   The app runs inside one function; inject.py exposes window.__M_H (data, toast) and window.__M_RENDER, and
+   routes the add-on's bank list through window.__PS_BANKS. */
+(function () {
+  var PS = window.PulseStore, H = window.__M_H;
+  if (!PS || !H) return;
+  var DB = function () { return H.DB(); };
+  var GOAL = { 'Increase transaction frequency': 'increase_transaction_frequency', 'Grow average spend': 'grow_average_spend',
+    'Acquire new customers': 'acquire_new_customers', 'Win back lapsed customers': 'win_back_lapse_customers' };
+  var GOAL_TXT = {}; Object.keys(GOAL).forEach(function (k) { GOAL_TXT[GOAL[k]] = k; });
+  var CH = function (c) { return /online/i.test(c || '') ? (/store/i.test(c) ? 'both' : 'online') : 'in_store'; };
+  var CH_TXT = { both: 'In store and online', online: 'Online', in_store: 'In store' };
+  var ACQ = ['Network International', 'Magnati', 'Checkout.com'];
+
+  /* Stable numbers for store ids: the app routes and filters on numbers */
+  var brandNo = {}, brandOf = {}, used = {};
+  var noFor = function (id) {
+    if (brandNo[id]) return brandNo[id];
+    var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 9000;
+    var n = 1000 + h; while (used[n]) n++;
+    used[n] = id; brandNo[id] = n; brandOf[n] = id; return n;
+  };
+  var offerNo = function (id) { return +id.replace(/^CR-/, ''); };
+  var midNo = 0, mapMid = {}, mapTid = {}, midBack = {}, tidBack = {};
+  var midId = function (v) { if (!mapMid[v]) { mapMid[v] = 20000 + (++midNo); midBack[mapMid[v]] = v; } return mapMid[v]; };
+  var tidId = function (v) { if (!mapTid[v]) { mapTid[v] = 30000 + (++midNo); tidBack[mapTid[v]] = v; } return mapTid[v]; };
+
+  var BANK_ST = { live: 'Live', accepted: 'Scheduled', in_review: 'In review', rejected: 'Rejected', ended: 'Ended' };
+  var banks = {};   // campaign number -> [[bank, status, reason]]
+  var picked = false;   // Analytics brand: set once on load, then the merchant's choice
+  var alias = {};   // number the app gave a new campaign -> its number in the store
+  window.addEventListener('hashchange', function () {
+    var m = /^#\/campaigns\/(\d+)(.*)$/.exec(location.hash);
+    if (m && alias[m[1]]) location.replace('#/campaigns/' + alias[m[1]] + m[2]);
+  });
+  window.__PS_BANKS = function (c) {
+    var L = banks[c.id]; if (!L) return null;
+    return L.map(function (b) { return { n: b[0], st: b[1], reason: b[2] || '' }; });
+  };
+
+  function status(s, o) {
+    var rows = s.banksByOffer[o.id] || [];
+    var any = function (st) { return rows.some(function (b) { return b.status === st; }); };
+    if (o.status === 'Offer completed') return 'completed';
+    if (o.status === 'Rejected') return 'rejected';
+    if (any('live')) return 'live';
+    if (any('accepted')) return 'scheduled';
+    if (rows.length && rows.every(function (b) { return b.status === 'rejected'; })) return 'rejected';
+    if (rows.length && rows.every(function (b) { return b.status === 'ended' || b.status === 'rejected'; })) return 'completed';
+    return 'in_review';
+  }
+
+  function apply(s) {
+    var D = DB(); if (!D) return;
+    var mine = s.offers.filter(PS.merchantOffer);
+    /* Brands: each brand the merchant runs a campaign for, with the MIDs and terminals of its campaigns */
+    var bl = [], bseen = {};
+    mine.forEach(function (o) {
+      var b = o.brand, n = noFor(b.id), x = bseen[b.id];
+      if (!x) {
+        x = bseen[b.id] = { id: n, name: b.name, logo: PS.logo(b.domain, 256), website: 'www.' + b.domain, created: o.submitted,
+          atv: 0, orders: 0, budget: 0, socials: {}, mids: [], psId: b.id };
+        bl.push(x);
+      }
+      if (o.submitted < x.created) x.created = o.submitted;
+      (o.mids || []).forEach(function (m, i) {
+        var id = midId(m.mid), have = x.mids.filter(function (y) { return y.id === id; })[0];
+        if (have) return;
+        var on = (m.terminals || []).some(function (t) { return t.channel === 'online'; }), st = (m.terminals || []).some(function (t) { return t.channel !== 'online'; });
+        x.mids.push({ id: id, value: m.mid, acquirer: ACQ[i % ACQ.length], channel: st ? 'in_store' : 'online', outlet: b.name + (st ? ' outlet ' + (x.mids.length + 1) : ' online'), location: st ? 'UAE' : '',
+          terminals: (m.terminals || []).map(function (t, k) { return { id: tidId(t.tid), value: t.tid, channel: t.channel === 'online' ? 'online' : 'in_store', tag: t.channel === 'online' ? 'Online checkout' : 'Counter ' + (k + 1), name: t.channel === 'online' ? 'Online checkout' : 'Counter ' + (k + 1) }; }) });
+        if (on && st) { /* one MID with both channels stays one row; the terminals carry the channel */ }
+      });
+    });
+    /* Campaigns */
+    banks = {};
+    var cl = mine.map(function (o) {
+      var n = offerNo(o.id), m = o.meta || {}, rows = s.banksByOffer[o.id] || [];
+      var st = status(s, o), live = rows.filter(function (b) { return b.status === 'live'; })[0];
+      var start = rows.filter(function (b) { return b.start_date && (b.status === 'live' || b.status === 'accepted'); })
+        .reduce(function (a, b) { return b.start_date < a ? b.start_date : a; }, o.start_date);
+      banks[n] = rows.map(function (b) { return [b.bank, o.status === 'Offer completed' ? 'Ended' : BANK_ST[b.status] || 'In review', b.reason || '']; });
+      var mids = (o.mids || []).map(function (x) { return midId(x.mid); });
+      var tids = [].concat.apply([], (o.mids || []).map(function (x) { return (x.terminals || []).map(function (t) { return tidId(t.tid); }); }));
+      var title = String(o.title || ''), name = title.indexOf(' · ') > 0 ? title.slice(title.indexOf(' · ') + 3) : title;
+      var rej = rows.filter(function (b) { return b.status === 'rejected'; })[0];
+      return { id: n, ps: o.id, brandId: noFor(o.brand.id), name: name, goal: GOAL[m.goal] || 'increase_transaction_frequency', status: st,
+        bank: live ? live.bank : (rows[0] && st !== 'in_review' ? rows[0].bank : null), location: 'UAE',
+        created: (o.submitted || s.today) + 'T09:00:00Z', updated: (o.updated_at || o.submitted + 'T09:00:00Z'),
+        minSpend: +o.min_spend || 0, hold: +o.refund_days || 30, mode: /exhaust/i.test(m.mode || '') ? 'until_exhausted' : 'fixed_duration',
+        mids: mids, tids: tids, pct: +o.reward_pct || 0, cap: +o.cap || 0, capTx: m.capTx != null ? +m.capTx : undefined, budget: +o.budget || 0,
+        start: start, end: o.end_date, ch: CH(o.channel), reason: st === 'rejected' && rej ? rej.reason : '' };
+    });
+    /* Campaigns the merchant made here that the store does not hold yet stay at the top */
+    var stored = function (c) {   // the store's copy of a campaign sent from here: by id once known, else by title and dates
+      if (c.psSent) return !!s.offerById[c.psSent];
+      var b = bl.filter(function (x) { return x.id === c.brandId; })[0], t = b ? b.name + ' · ' + c.name : '';
+      var o = mine.filter(function (x) { return x.title === t && x.start_date === c.start && +x.budget === +c.budget; })[0];
+      if (o) { c.psSent = o.id; alias[c.id] = offerNo(o.id); }
+      return !!o;
+    };
+    var local = (D.campaigns || []).filter(function (c) { return c.psLocal && !stored(c); });
+    D.brands.length = 0; Array.prototype.push.apply(D.brands, bl);
+    D.campaigns.length = 0; Array.prototype.push.apply(D.campaigns, local.concat(cl.sort(function (a, b) { return a.created < b.created ? 1 : a.created > b.created ? -1 : b.id - a.id; })));
+    D.merchant = { name: PS.MERCHANT.name, website: 'https://www.' + PS.MERCHANT.web };
+    var ui = window.__M_UI && window.__M_UI();   // Analytics opens on the brand of the largest live campaign
+    if (ui && ui.ma && (!brandOf[ui.ma.brand] || !picked) && !/[?&]brand=/.test(location.hash)) {
+      picked = true;
+      var top = cl.filter(function (c) { return c.status === 'live'; }).sort(function (x, y) { return y.budget - x.budget; })[0];
+      if (top) ui.ma.brand = top.brandId;
+    }
+    D.drafts = (D.drafts || []).filter(function (d) { return !d.brandId || brandOf[d.brandId]; });
+    try { localStorage.setItem('lunePulseMerchantDemo-shared', JSON.stringify(D)); } catch (e) {}
+    var a = document.activeElement, tag = a && a.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;   // never redraw under someone typing
+    if (window.__M_RENDER) window.__M_RENDER(true);
+  }
+
+  /* A campaign the merchant submits: the app adds it to its list first, then this sends it to the store */
+  function send(c) {
+    var D = DB(), b = D.brands.filter(function (x) { return x.id === c.brandId; })[0];
+    var toast = H.toast || function () {};
+    if (!b || !b.psId) { c.psErr = 'not in the store'; toast('error', 'Campaign not sent', (b ? b.name : 'This brand') + ' is not set up with Lune yet.'); return; }
+    var mids = (b.mids || []).filter(function (m) { return (c.mids || []).indexOf(m.id) >= 0; }).map(function (m) {
+      return { mid: m.value, terminals: (m.terminals || []).filter(function (t) { return (c.tids || []).indexOf(t.id) >= 0; }).map(function (t) { return { tid: t.value, channel: t.channel }; }) };
+    });
+    var chans = {}; mids.forEach(function (m) { m.terminals.forEach(function (t) { chans[t.channel] = 1; }); });
+    var chan = chans.online && chans.in_store ? 'In store and online' : chans.online ? 'Online' : 'In store';
+    var p = { brand_id: b.psId, title: b.name + ' · ' + c.name, cb: c.pct, cap: c.cap, min: c.minSpend || 0, budget: c.budget,
+      from: c.start, to: c.end || null, chan: chan, refund: c.hold || 30, mids: mids,
+      desc: 'Get ' + c.pct + '% cashback at ' + b.name + (c.minSpend ? '. Minimum spend AED ' + c.minSpend + '.' : '.'),
+      meta: { goal: GOAL_TXT[c.goal] || 'Increase transaction frequency', mode: c.mode === 'until_exhausted' ? 'Until exhausted' : 'Fixed Duration',
+        source: 'Direct merchant', merchant: PS.MERCHANT.name, by: D.user && D.user.email, capTx: c.capTx || null, ex: 'Publicly available', hub: {}, wallet: {} } };
+    c.psLocal = true; c.psPending = true;
+    PS.newRequest(p).then(function (r) {
+      c.psPending = false; c.psSent = r && r.id;
+      if (r && r.id) { alias[c.id] = offerNo(r.id); if (location.hash.indexOf('#/campaigns/' + c.id) === 0) location.replace('#/campaigns/' + alias[c.id]); }
+    }).catch(function (e) {
+      c.psPending = false; c.psErr = String(e && e.message || e);
+      toast('error', 'Campaign not sent to Lune', c.psErr.slice(0, 140));
+    });
+  }
+  document.addEventListener('submit', function (e) {
+    if (!e.target || e.target.dataset.form !== 'wiz') return;
+    setTimeout(function () {
+      (DB().campaigns || []).forEach(function (c) { if (!c.ps && !c.psLocal && c.status === 'in_review') send(c); });
+    }, 0);
+  });
+
+  PS.subscribe(function (s) { apply(s); });
+})();
+
+</script>
+</body>
 </html>
