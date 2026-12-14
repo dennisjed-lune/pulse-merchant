@@ -1328,7 +1328,7 @@ const maData = (c) => {
   if (MA_CACHE[c.id]) return MA_CACHE[c.id];
   const b = brandById(c.brandId); const r = maRng(c.id * 7919);
   const end = c.end && c.end < MA_ASOF ? c.end : MA_ASOF;
-  let sp = MA_SPEC[c.id];
+  let sp = (window.__PS_SPEC && window.__PS_SPEC(c)) || MA_SPEC[c.id];
   if (!sp) {   // generated from the campaign settings
     const run = Math.max(1, diffDays(c.start, end) + 1), full = c.end ? Math.max(run, diffDays(c.start, c.end) + 1) : run;
     const acc = Math.round((c.budget || 20000) * (c.status === 'completed' ? 0.78 + r() * 0.2 : (run / full) * (0.55 + r() * 0.35)));
@@ -1343,7 +1343,7 @@ const maData = (c) => {
   // weekly series across the weeks the campaign ran
   const weeks = []; for (let w = maMonday(c.start); w <= end; w = addDays(w, 7)) weeks.push(w);
   const wt = weeks.map((w, i) => { const from = w < c.start ? c.start : w, to = addDays(w, 6) > end ? end : addDays(w, 6); return Math.max(0.3, diffDays(from, to) + 1) * (0.75 + 0.5 * r()) * (1 + i * 0.04); });
-  const series = { weeks, gmv: maSplit(sp.gmv, wt), red: maSplit(sp.red, wt), acc: maSplit(sp.acc, wt), rev: maSplit(sp.rev, wt) };
+  const series = (window.__PS_SERIES && window.__PS_SERIES(sp, weeks)) || { weeks, gmv: maSplit(sp.gmv, wt), red: maSplit(sp.red, wt), acc: maSplit(sp.acc, wt), rev: maSplit(sp.rev, wt) };
   let hold = sp.hold;
   if (hold == null) { const cut = addDays(MA_ASOF, -(c.hold || 14)); hold = Math.min(net, Math.round(weeks.reduce((a, w, i) => a + (addDays(w, 6) >= cut ? series.acc[i] - series.rev[i] : 0), 0))); }
   // outlets: one slot per merchant ID and channel this campaign runs on
@@ -1367,9 +1367,9 @@ const maData = (c) => {
   const extra = Math.max(0, sp.red - sp.cust); const rep = Math.min(sp.cust, Math.round(extra / 1.45));
   const [f2, f3, f4] = maSplit(rep, [0.7, 0.2, 0.1]);
   const avg = sp.gmv / sp.red;
-  const bucket = avg < 150 ? [33, 41, 16, 7, 3] : avg < 300 ? [14, 44, 27, 10, 5] : [5, 19, 36, 25, 15];
-  const fun = [...sp.funnel, Math.round(sp.cust * 1.054), sp.cust];
-  return (MA_CACHE[c.id] = { c, sp, net, hold, released: net - hold, series, slots, freq: [sp.cust - rep, f2, f3, f4], bucket, funnel: fun });
+  const bucket = sp.bucket ? sp.bucket : avg < 150 ? [33, 41, 16, 7, 3] : avg < 300 ? [14, 44, 27, 10, 5] : [5, 19, 36, 25, 15];
+  const fun = [...sp.funnel, sp.trans != null ? sp.trans : Math.round(sp.cust * 1.054), sp.cust];
+  return (MA_CACHE[c.id] = { c, sp, net, hold, released: net - hold, series, slots, freq: sp.freq || [sp.cust - rep, f2, f3, f4], bucket, funnel: fun });
 };
 
 /* period helpers */
@@ -1732,7 +1732,7 @@ const render = (keepScroll) => {
 };
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 window.__M_RENDER = render; window.__M_UI = () => UI;
-window.__M_H = { toast: (...a) => toast(...a), DB: () => DB, esc, ic, badge, logoImg, chBadge, menu: (...a) => menu(...a), fmtMDY, maData, maCampaigns, MA_ASOF };
+window.__M_H = { toast: (...a) => toast(...a), DB: () => DB, esc, ic, badge, logoImg, chBadge, menu: (...a) => menu(...a), fmtMDY, maData, maCampaigns, MA_ASOF, maClear: () => { Object.keys(MA_CACHE).forEach((k) => delete MA_CACHE[k]); } };
 window.addEventListener('hashchange', () => render());
 
 /* ------------------------------------------------------------------ floating layer: menus, calendar */
@@ -2356,6 +2356,23 @@ render();
     var m = /^#\/campaigns\/(\d+)(.*)$/.exec(location.hash);
     if (m && alias[m[1]]) location.replace('#/campaigns/' + alias[m[1]] + m[2]);
   });
+  /* Analytics figures LuneHub worked out for this campaign (012, 013). Without them, the portal's own figures. */
+  var statRow = function (c) { return c && c.ps && ((PS.state && PS.state.campaign_stats) || []).filter(function (x) { return x.offer_id === c.ps; })[0]; };
+  window.__PS_SPEC = function (c) {
+    var t = statRow(c), e = t && t.extra; if (!e || e.cust == null) return null;
+    var q = +t.q || 0, cu = +e.cust || 0;
+    return { gmv: +t.spend || 0, red: q, cust: cu, acc: +t.acc || 0, rev: +t.rev || 0, hold: +t.hold || 0, dnq: e.dnq || [0, 0, 0, 0],
+      funnel: e.funnel || [0, 0, 0], repeat: cu ? (q - cu) / cu : 0, trans: e.trans, freq: e.freq, bucket: e.bucket, wk: e.wk || {} };
+  };
+  window.__PS_SERIES = function (sp, weeks) {   // the weekly totals; a week outside the chart goes to the nearest week on it
+    if (!sp || !sp.wk || !weeks.length) return null;
+    var out = { weeks: weeks, gmv: weeks.map(function () { return 0; }), red: weeks.map(function () { return 0; }), acc: weeks.map(function () { return 0; }), rev: weeks.map(function () { return 0; }) };
+    Object.keys(sp.wk).forEach(function (k) {
+      var i = weeks.indexOf(k); if (i < 0) i = k < weeks[0] ? 0 : weeks.length - 1;
+      var w = sp.wk[k]; out.gmv[i] += w[0]; out.red[i] += w[1]; out.acc[i] += w[2]; out.rev[i] += w[3];
+    });
+    return out;
+  };
   window.__PS_SPENT = function (c, own) {   // budget used: the cashback LuneHub worked out for this campaign (012). Without it, the portal's own figure
     var t = c && c.ps && PS.campaignStats(c.ps);
     return t ? t.acc : own;
@@ -2474,7 +2491,7 @@ render();
     }, 0);
   });
 
-  PS.subscribe(function (s) { apply(s); });
+  PS.subscribe(function (s) { var M = window.__M_H; if (M && M.maClear) M.maClear(); apply(s); });   // new figures: build the analytics again
 })();
 
 </script>
