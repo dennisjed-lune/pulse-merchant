@@ -1528,7 +1528,7 @@ const maPanel = (x) => {
     <a href="#/campaigns/${c.id}" class="${BTN_OUTLINE} w-full">View Campaign</a></div>`;
 };
 const maBudgetStrip = (x) => {
-  const c = x.c, d = x.d, dnq = x.dnq.reduce((a, v) => a + v, 0), spent = d.sp.acc, bud = c.budget || 1;
+  const c = x.c, d = x.d, dnq = x.dnq.reduce((a, v) => a + v, 0), spent = window.__PS_SPENT ? window.__PS_SPENT(c, d.sp.acc) : d.sp.acc, bud = c.budget || 1;
   const p = Math.min(100, maPct(spent, bud));
   const left = c.status === 'live' ? [`${maDaysLeft(c)} days`, `Ends ${fmtMDY(c.end)}`] : ['Ended', d.hold > 0 ? `Refunds possible until ${fmtMD(addDays(c.end, c.hold || 14))}` : `Ended ${fmtMDY(c.end)}`];
   const st = (l, v, sub, tip) => `<div class="flex flex-col gap-0.5"><span class="flex items-center gap-1 text-xs text-gray-700">${l}${tip ? info(tip) : ''}</span><span class="text-gray-1100 text-base font-bold">${v}</span><span class="text-xs text-gray-700">${sub}</span></div>`;
@@ -2179,6 +2179,7 @@ render();
 (function () {
   if (window.PulseStore) return;
   var CFG = { url: 'https://ycdtuebjuczbgizlergv.supabase.co', key: 'sb_publishable_KQA7qbKUN36lmrsEUK0LDA_aRauCKsX' };
+  var DEMO_API = CFG.url + '/functions/v1/cosmo';   // Kareem's cosmo Edge Function (TECH-10886, TECH-10898)
   var CACHE = 'pulse-store-cache-v1', POLL = 3000;
   var off = /[?&]offline(=|&|$)/.test(location.search);
   var subs = [], state = null, version = 0, busy = false, hubP = null;
@@ -2247,6 +2248,18 @@ render();
     programmesOf: function (bank) { return ((state && state.programmes) || []).filter(function (p) { return !bank || p.bank === bank; }); },
     bankStart: function (offerId, bank, from, by) { return after(rpc('pulse_bank_start', { p_offer: offerId, p_bank: bank || 'Nova Bank', p_from: from, p_by: by || null })); },
     activate: function (offerId, bank, customer, on) { return after(rpc('pulse_activate', { p_offer: offerId, p_bank: bank || 'Nova Bank', p_customer: customer, p_on: !!on })); },
+    /* Campaign figures (012): LuneHub saves the totals it works out. The merchant portal and Pulse Admin read the same ones. */
+    saveCampaignStats: function (bank, list) { return rpc('pulse_save_campaign_stats', { p_bank: bank || 'Nova Bank', p: list }).then(function (n) { return n ? load().then(function () { return n; }) : n; }); },
+    campaignStats: function (offerId, bank) {
+      var a = ((state && state.campaign_stats) || []).filter(function (c) { return c.offer_id === offerId && (!bank || c.bank === bank); });
+      return a.length ? a.reduce(function (t, c) { ['q', 'spend', 'acc', 'rev', 'hold', 'pay', 'demo'].forEach(function (k) { t[k] = (t[k] || 0) + (+c[k] || 0); }); return t; }, {}) : null;
+    },
+    /* Demo purchases (TECH-10898): the cosmo Edge Function makes one for each offer a wallet customer activates. No customer = the newest 200. */
+    demoPurchases: function (customer) {
+      var b = DEMO_API; try { b = localStorage.getItem('pulse-demo-api-v2') || DEMO_API; } catch (e) {}
+      return fetch(b.replace(/\/+$/, '') + '/api/demo/v1/earnings' + (customer ? '?customer_ref=' + encodeURIComponent(customer) : ''), { cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { return j.earnings || []; });
+    },
     customerActivations: function (customer) { return rpc('pulse_customer_activations', { p_customer: customer }); },   // one wallet customer's activations (010)
     activations: function (offerId, bank) { return (state && state.actBy && state.actBy[offerId + '|' + (bank || 'Nova Bank')]) || 0; },
     toggle: function (what, id, on) { return after(rpc('pulse_toggle', { p_what: what, p_id: id, p_on: !!on })); },
@@ -2343,6 +2356,10 @@ render();
     var m = /^#\/campaigns\/(\d+)(.*)$/.exec(location.hash);
     if (m && alias[m[1]]) location.replace('#/campaigns/' + alias[m[1]] + m[2]);
   });
+  window.__PS_SPENT = function (c, own) {   // budget used: the cashback LuneHub worked out for this campaign (012). Without it, the portal's own figure
+    var t = c && c.ps && PS.campaignStats(c.ps);
+    return t ? t.acc : own;
+  };
   window.__PS_BANKS = function (c) {
     var L = banks[c.id]; if (!L) return null;
     return L.map(function (b) { return { n: b[0], st: b[1], reason: b[2] || '' }; });
