@@ -975,18 +975,18 @@ const wizStep1 = (w) => {
     </div>
     <div class="flex flex-col gap-2"><p class="${FLABEL}">Campaign Goals</p><div class="flex items-stretch gap-4">${GOALS.map((g) => `<button type="button" data-act="wiz-goal" data-v="${g.v}" class="flex flex-1 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${w.goal === g.v ? 'border-primary-500 bg-primary-50 text-gray-1100' : 'border-gray-300 hover:border-gray-400 bg-white text-gray-800'}"><span class="flex flex-1 flex-col gap-2">${ic(g.icon, 'size-4.5 shrink-0')}<span class="text-sm leading-normal font-medium">${g.label}</span></span>${info(g.hint)}</button>`).join('')}</div>${errMsg(w.err.goal)}</div>
   </div>
-  ${window.MEXT ? window.MEXT.typeSection(w) : ''}<div class="flex flex-col gap-3"><p class="text-gray-1100 text-base leading-normal font-semibold">Campaign Settings</p>
+  <div class="flex flex-col gap-3"><p class="text-gray-1100 text-base leading-normal font-semibold">Campaign Settings</p>
     <div class="grid grid-cols-2 items-start gap-x-4 gap-y-3">
       ${unitField(w, 'budget', 'Campaign budget', { prefix: 'AED', ph: '55,000', hint: 'This is the total budget allocated for this campaign.' })}
       ${unitField(w, 'pct', 'Cashback percentage', { suffix: '%', ph: '10' })}
       ${unitField(w, 'capTx', 'Cap per transaction', { prefix: 'AED', ph: '50', hint: 'The maximum cashback on one transaction.' })}${unitField(w, 'cap', 'Cap per customer for the campaign', { prefix: 'AED', ph: '200', hint: 'The maximum cashback one customer can earn in this campaign.' })}
       ${unitField(w, 'minSpend', 'Minimum spend (optional)', { prefix: 'AED', ph: '0', hint: 'The minimum transaction amount required for a customer to earn cashback.' })}
-      <div class="grid gap-0"><label class="flex items-center gap-2 select-none ${FLABEL} mb-2">Hold period</label><button type="button" data-act="wiz-hold" class="${FORM_SELECT}"><span class="flex items-center gap-3"><span class="font-normal text-gray-700">Days</span><span>${w.hold}</span></span>${ic('lucide:chevron-down', 'size-4 opacity-50')}</button></div>
+      <div class="grid gap-0"><label class="flex items-center gap-2 select-none ${FLABEL} mb-2">Hold period ${info('The refund window. Lune releases the cashback when it ends. A refund inside it reverses the cashback.')}</label><button type="button" data-act="wiz-hold" class="${FORM_SELECT}"><span class="flex items-center gap-3"><span class="font-normal text-gray-700">Days</span><span>${w.hold}</span></span>${ic('lucide:chevron-down', 'size-4 opacity-50')}</button></div>
       <div class="grid gap-0"><label class="flex items-center gap-2 select-none ${FLABEL} mb-2">How should the budget be utilized?</label>
         <div class="flex h-12 flex-wrap items-center gap-6">${[['until_exhausted', 'Run till budget is exhausted', `The campaign runs until its budget is used or ${MAX_DAYS} days have passed, whichever comes first.`], ['fixed_duration', 'Fixed duration', 'The campaign runs for the selected number of days, but will end early if the budget is used up before then.']].map(([v, l, h]) => `<div class="flex items-center gap-2"><label class="text-gray-1100 flex cursor-pointer items-center gap-2 text-sm leading-none font-medium" data-act="wiz-mode" data-v="${v}"><span class="x-radio" data-state="${w.mode === v ? 'checked' : 'unchecked'}"></span>${l}</label>${info(h)}</div>`).join('')}</div></div>
       ${dateField(w, 'start', 'Start date', { min: todayISO() })}
       ${dateField(w, 'end', 'End date', { readonly: !fixed, min: w.start ? addDays(w.start, 1) : todayISO(), hint: fixed ? undefined : `The campaign ends ${MAX_DAYS} days after the start date, or earlier if the budget is exhausted.` })}
-    </div></div>${window.MEXT ? window.MEXT.rulesSection(w) : ''}</div>`;
+    </div></div></div>`;
 };
 const midState = (w, m) => {
   if (!w.mids.includes(m.id)) return 'unchecked';
@@ -1027,7 +1027,7 @@ const wizStep3 = (w) => {
   const c = wizAsCampaign(w); const b = brandById(w.brandId);
   return `<div class="grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-6"><div class="flex min-w-0 flex-col gap-4">
     <div class="flex items-center gap-3 rounded-xl border border-gray-300 p-3"><div class="size-10 shrink-0 overflow-hidden rounded-lg border border-gray-300 bg-white p-1">${logoImg(b?.logo, b?.name)}</div><div class="flex min-w-0 flex-col gap-0.5"><p class="text-gray-1100 truncate text-sm leading-normal font-semibold">${esc(w.name || '-')}</p><p class="truncate text-xs leading-normal font-normal text-gray-700">${esc(b?.name || '-')}</p></div></div>
-    <div class="flex flex-col gap-4">${accItem('rv-details', 'Campaign Details', detailsGrid(c), true)}${accItem('rv-merchant', 'Merchant Details', midTable(selectedMids(c)), true)}${window.MEXT ? window.MEXT.reviewSection(w) : ''}</div></div>
+    <div class="flex flex-col gap-4">${accItem('rv-details', 'Campaign Details', detailsGrid(c), true)}${accItem('rv-merchant', 'Merchant Details', midTable(selectedMids(c)), true)}</div></div>
     ${shopperPreview({ name: w.name, brand: b, pct: c.pct, cap: c.cap, minSpend: c.minSpend, hold: c.hold, end: c.end, channels: channelsOf(c) }, UI.preview)}</div>`;
 };
 const validateStep = (w, step) => {
@@ -1705,6 +1705,7 @@ const render = (keepScroll) => {
   if (DB.authed && path === '/auth/sign-in') { location.replace('#/campaigns'); return; }
   const app = $('#app');
   const prevScroll = $('#scroller')?.scrollTop || 0;
+  const prevInner = [...app.querySelectorAll('.overflow-y-auto')].map((el) => el.scrollTop);   // wizard forms scroll inside their own panel
   let m, page, title;
   if (path === '/auth/sign-in') { app.innerHTML = pageSignIn(); document.title = 'Sign In | Pulse Merchant'; syncSignin(); lastPath = path; return; }
   if (path !== lastPath) {
@@ -1737,7 +1738,7 @@ const render = (keepScroll) => {
   app.innerHTML = shell(path, page);
   if (path === '/analytics') maMount();
   const sc = $('#scroller');
-  if (sc && keepScroll && path === lastPath) sc.scrollTop = prevScroll;
+  if (sc && keepScroll && path === lastPath) { sc.scrollTop = prevScroll; app.querySelectorAll('.overflow-y-auto').forEach((el, i) => { if (prevInner[i]) el.scrollTop = prevInner[i]; }); }
   lastPath = path;
 };
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
