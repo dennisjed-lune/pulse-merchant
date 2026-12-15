@@ -281,7 +281,7 @@ const banksSection = (c) => {
   const B = banksOf(c);
   const rows = B.length ? B.map((b) => `<tr class="border-b border-gray-300 last:border-0" data-req="OM-2.1 CL-11.3"><td class="py-3 pr-4 align-top"><span class="flex items-center gap-2 text-sm font-medium text-gray-1100"><span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white"><svg viewBox="0 0 24 24" class="size-4 text-gray-600" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V10M19 21V10M9 21v-6M15 21v-6M2 10l10-6 10 6"/></svg></span>${esc(b.n)}</span></td><td class="py-3 align-top"><div class="flex flex-col gap-1">${bBadge(b.st)}${b.reason ? `<span class="text-xs font-medium text-gray-800">Reason: ${esc(b.reason)}</span>` : ''}</div></td></tr>`).join('')
     : '<tr><td colspan="2" class="py-3 text-sm font-medium text-gray-800">Lune reviews the campaign first. Then Lune sends it to one or more banks.</td></tr>';
-  return `<div class="flex flex-col gap-3"><div class="flex flex-wrap items-center gap-2"><span class="mx-note">Each bank reviews the campaign on its own. You see the bank and its status.</span>${today('OM-2.1 CL-11.3 OM-9.3')}</div>
+  return `<div class="flex flex-col gap-3"><div class="flex flex-wrap items-center gap-2">${today('OM-2.1 CL-11.3 OM-9.3')}</div>
     ${B.length ? `<table class="w-full text-sm"><thead><tr class="border-b border-gray-300"><th class="py-2 pr-4 text-left text-xs font-semibold text-gray-700">Bank</th><th class="py-2 text-left text-xs font-semibold text-gray-700">Status</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="text-sm font-medium text-gray-800">Lune reviews the campaign first. Then Lune sends it to one or more banks.</p>'}</div>`;
 };
 window.MEXT = { typeSection, rulesSection, reviewSection, today, banksOf, bankNames, banksCell, banksSection };
@@ -1320,7 +1320,7 @@ const maSplit = (total, weights) => {   // integer split with an exact sum
   return out;
 };
 const maMonday = (iso) => { const d = parseD(iso); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); return isoD(d); };
-const maCampaigns = (brandId) => DB.campaigns.filter((c) => c.brandId === brandId && ['live', 'completed'].includes(c.status) && c.start && c.start <= MA_ASOF)
+const maCampaigns = (brandId) => DB.campaigns.filter((c) => c.brandId === brandId && ['live', 'completed'].includes(c.status) && c.start && (c.start <= MA_ASOF || !!(window.__PS_SPEC && window.__PS_SPEC(c))))
   .sort((a, b) => maData(b).sp.gmv - maData(a).sp.gmv);
 
 const MA_CACHE = {};
@@ -2411,6 +2411,7 @@ render();
     giftcardsOf: function (customer) { return rpc('pulse_giftcards_of', { p_customer: customer }); },   // the customer's gift cards and codes (015)
     activations: function (offerId, bank) { return (state && state.actBy && state.actBy[offerId + '|' + (bank || 'Nova Bank')]) || 0; },
     toggle: function (what, id, on) { return after(rpc('pulse_toggle', { p_what: what, p_id: id, p_on: !!on })); },
+    offerTerms: function (offerId, t) { return rpc('pulse_offer_terms', { p_offer: offerId, p_args: t || {} }); },   // name, description, budget, mode, refund window (018)
     newRequest: function (p) { return after(rpc('pulse_new_request', { p: p })); },
     /* The merchant group the merchant portal signs in as. It runs every CLO request (CR-); sourced offers (SO-) come from partners. */
     MERCHANT: { name: 'Gulf Lifestyle Group', legal: 'Gulf Lifestyle Group LLC', web: 'gulflifestyle.ae' },
