@@ -1038,6 +1038,7 @@ const validateStep = (w, step) => {
   const e = {};
   if (step === 0) {
     if (!w.brandId) e.brandId = 'Please select a brand';
+    else if (window.__PS_BRAND_ISSUE && window.__PS_BRAND_ISSUE(brandById(w.brandId))) e.brandId = window.__PS_BRAND_ISSUE(brandById(w.brandId));
     if (!w.name.trim()) e.name = 'Campaign name is required';
     else if (w.name.trim().length > CAMP_NAME_MAX) e.name = `Use ${CAMP_NAME_MAX} characters or fewer`;
     if (!w.goal) e.goal = 'Select a campaign goal';
@@ -1867,7 +1868,7 @@ const lookupMenu = (input) => {
   el.addEventListener('click', (e) => {
     const it = e.target.closest('[data-name]'); if (!it) return;
     e.stopPropagation();
-    if (taken.has(brandKey(it.dataset.name))) { toast('info', 'Brand already onboarded', `${brandNamed(it.dataset.name).name} is already in your brands list.`); return; }
+    if (taken.has(brandKey(it.dataset.name))) { UI.bw.err.lookup = `${brandNamed(it.dataset.name).name} is already one of your brands. Open it from Brands to add a campaign.`; closePop(); render(true); return; }
     const b = cat(it.dataset.name);
     Object.assign(UI.bw, { picked: true, lookup: b.name, name: b.name, website: b.website, logo: b.logo });
     delete UI.bw.err.lookup; closePop(); render(true);
@@ -1923,7 +1924,9 @@ const A = {
     if (!DB.brands.length) { toast('info', 'Create a brand first', 'Campaign requests require at least one brand.'); return; }
     menu(el, DB.brands.map((b) => [b.id, b.name, `<span class="size-5 shrink-0 overflow-hidden rounded-full border border-gray-300 bg-white p-0.5"><img src="${esc(b.logo)}" alt="" class="size-full object-contain"></span>`]), UI.wiz.brandId, (v) => {
       if (Number(v) !== UI.wiz.brandId) { UI.wiz.mids = []; UI.wiz.tids = []; UI.wiz.open = {}; }
-      UI.wiz.brandId = Number(v); delete UI.wiz.err.brandId; render(true);
+      UI.wiz.brandId = Number(v); delete UI.wiz.err.brandId;
+      const issue = window.__PS_BRAND_ISSUE && window.__PS_BRAND_ISSUE(brandById(v)); if (issue) UI.wiz.err.brandId = issue;
+      render(true);
     });
   },
   'wiz-goal': (el, e) => { if (e.target.closest('.x-tip')) return; UI.wiz.goal = el.dataset.v; delete UI.wiz.err.goal; render(true); },
@@ -2536,6 +2539,12 @@ render();
   var sameBrand = function (x, b) { return normName(x.name) === normName(b.name) || (!!hostOf(b.website) && hostOf(x.website || x.domain) === hostOf(b.website)); };
   var storeBrand = function (b) { var L = (PS.state && PS.state.brands) || []; return L.filter(function (x) { return sameBrand(x, b); })[0] || null; };
   var tried = {};   // campaigns sent once since this page opened
+  /* The store makes a new brand with its first request only after sql/022_request_new_brand.sql runs. Set to true then. */
+  var NEW_BRANDS = false;
+  window.__PS_BRAND_ISSUE = function (b) {   // Create Campaign checks the brand at step 1, not at the end
+    if (!b || b.psId || storeBrand(b) || NEW_BRANDS) return '';
+    return b.name + ' is not set up with Lune yet. Lune adds the brand first. Then you can create a campaign for it.';
+  };
   var madeHere = function (x) { return !!x && (x.made || x.id > 400); };   // the built-in sample data uses ids up to 400
   var midNo = 0, mapMid = {}, mapTid = {}, midBack = {}, tidBack = {};
   var midId = function (v) { if (!mapMid[v]) { mapMid[v] = 20000 + (++midNo); midBack[mapMid[v]] = v; } return mapMid[v]; };
