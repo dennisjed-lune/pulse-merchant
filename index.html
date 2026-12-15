@@ -948,6 +948,8 @@ const notFound = (t, s, href, label) => `<div class="flex h-full flex-col items-
 
 /* ------------------------------------------------------------------ WIZARD shared */
 const stepper = (labels, cur) => `<ol class="flex w-full items-center justify-center gap-3">${labels.map((l, i) => `${i ? `<li aria-hidden="true" class="h-px w-16 shrink-0 border-t ${i <= cur ? 'border-primary-500' : 'border-gray-300'}"></li>` : ''}<li class="flex items-center"><span class="flex size-7 items-center justify-center rounded-full border text-xs leading-none font-semibold ${i <= cur ? 'bg-primary-500 border-primary-500 text-gray-0' : 'bg-gray-0 border-gray-300 text-gray-700'}">${i < cur ? ic('lucide:check', 'size-3.5') : String(i + 1).padStart(2, '0')}</span><span class="flex min-w-8 items-center justify-center py-0.5 pl-3 text-sm leading-normal font-medium ${i <= cur ? 'text-gray-1000' : 'text-gray-700'}">${l}</span></li>`).join('')}</ol>`;
+/* Campaign name limit (15 Dec 2026): the bank app shows it on one line under the brand name */
+const CAMP_NAME_MAX = 24;
 const errMsg = (e) => (e ? `<p class="x-err-msg">${esc(e)}</p>` : '');
 const unitField = (w, name, label, opts) => `<div class="grid gap-0"><label class="flex items-center gap-2 select-none ${FLABEL} mb-2" for="f-${name}">${label}${opts.hint ? info(opts.hint) : ''}</label>
   <div class="${UNIT_SHELL} ${w.err[name] ? 'x-err' : ''}">${opts.prefix ? `<span class="text-gray-700 shrink-0 text-sm leading-5.25 font-normal">${opts.prefix}</span>` : ''}<input id="f-${name}" inputmode="numeric" data-bind="wiz.${name}" value="${esc(w[name] ?? '')}" placeholder="${opts.ph}" class="${UNIT_INPUT}">${opts.suffix ? `<span class="text-gray-700 shrink-0 text-sm leading-5.25 font-normal">${opts.suffix}</span>` : ''}</div>${errMsg(w.err[name])}</div>`;
@@ -968,8 +970,8 @@ const wizStep1 = (w) => {
     <div class="grid grid-cols-2 items-start gap-4">
       <div class="grid gap-0"><label class="flex items-center gap-2 select-none ${FLABEL} mb-2">Brand</label>
         <button type="button" data-act="wiz-brand" class="${FORM_SELECT} ${w.err.brandId ? 'x-err' : ''}">${b ? `<span class="flex min-w-0 items-center gap-2"><span class="size-5 shrink-0 overflow-hidden rounded-full border border-gray-300 bg-white p-0.5"><img src="${esc(b.logo)}" alt="" class="size-full object-contain"></span><span class="truncate">${esc(b.name)}</span></span>` : '<span class="font-normal text-gray-700">Select brand</span>'}${ic('lucide:chevron-down', 'size-4 opacity-50')}</button>${errMsg(w.err.brandId)}</div>
-      <div class="grid group gap-1.5"><div class="flex items-center gap-2"><label for="f-name" class="flex items-center select-none text-body font-medium text-label gap-2"><span>Campaign name</span></label></div>
-        <div class="${INPUT_SHELL} ${w.err.name ? 'x-err' : ''}"><input id="f-name" data-bind="wiz.name" maxlength="100" value="${esc(w.name)}" placeholder="E.g. Ramadan Beauty Treats 10% Cashback" class="${INPUT}"></div>${errMsg(w.err.name)}</div>
+      <div class="grid group gap-1.5"><div class="flex items-center gap-2"><label for="f-name" class="flex items-center select-none text-body font-medium text-label gap-2"><span>Campaign name</span></label><span id="f-name-count" class="ml-auto text-xs tabular-nums text-gray-700" aria-live="polite">${w.name.length}/${CAMP_NAME_MAX}</span></div>
+        <div class="${INPUT_SHELL} ${w.err.name ? 'x-err' : ''}"><input id="f-name" data-bind="wiz.name" maxlength="${CAMP_NAME_MAX}" value="${esc(w.name)}" placeholder="E.g. Weekend Treats" aria-describedby="f-name-hint" class="${INPUT}"></div>${w.err.name ? errMsg(w.err.name) : `<p id="f-name-hint" class="text-xs text-gray-700">Shown under your brand name in the bank app. Leave out the brand and the cashback value.</p>`}</div>
     </div>
     <div class="flex flex-col gap-2"><p class="${FLABEL}">Campaign Goals</p><div class="flex items-stretch gap-4">${GOALS.map((g) => `<button type="button" data-act="wiz-goal" data-v="${g.v}" class="flex flex-1 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${w.goal === g.v ? 'border-primary-500 bg-primary-50 text-gray-1100' : 'border-gray-300 hover:border-gray-400 bg-white text-gray-800'}"><span class="flex flex-1 flex-col gap-2">${ic(g.icon, 'size-4.5 shrink-0')}<span class="text-sm leading-normal font-medium">${g.label}</span></span>${info(g.hint)}</button>`).join('')}</div>${errMsg(w.err.goal)}</div>
   </div>
@@ -1033,6 +1035,7 @@ const validateStep = (w, step) => {
   if (step === 0) {
     if (!w.brandId) e.brandId = 'Please select a brand';
     if (!w.name.trim()) e.name = 'Campaign name is required';
+    else if (w.name.trim().length > CAMP_NAME_MAX) e.name = `Use ${CAMP_NAME_MAX} characters or fewer`;
     if (!w.goal) e.goal = 'Select a campaign goal';
     const req = (k) => { const v = num(w[k]); if (v == null) e[k] = 'Must be a number'; else if (v <= 0) e[k] = 'Must be a positive number'; return v; };
     const budget = req('budget'); const pct = req('pct'); const cap = req('cap');
@@ -1823,6 +1826,7 @@ document.addEventListener('input', (e) => {
     setPath(ROOTS[root](), rest.join('.'), t.value);
     if (root === 'wiz' && UI.wiz.err[rest[0]]) { delete UI.wiz.err[rest[0]]; t.closest('.x-err')?.classList.remove('x-err'); t.closest('.grid')?.querySelector('.x-err-msg')?.remove(); }
     if (root === 'bw') { t.closest('.x-err')?.classList.remove('x-err'); t.closest('.grid')?.querySelector('.x-err-msg')?.remove(); syncBwAdds(); }
+    if (t.id === 'f-name') { const c = $('#f-name-count'); if (c) c.textContent = t.value.length + '/' + CAMP_NAME_MAX; }
     if (t.dataset.rerender === 'ids') $('#ids-list').innerHTML = idsList(UI.wiz, brandById(UI.wiz.brandId));
     if (t.dataset.rerender === 'pwrules') $('#pw-rules').innerHTML = pwRules();
   }
