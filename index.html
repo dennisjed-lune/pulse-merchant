@@ -1202,14 +1202,17 @@ const pageBrandWizard = () => {
         <div class="flex items-center gap-3">${w.step ? `<button type="button" data-act="bw-back" class="${BTN_LG_OUT}"> Back </button>` : ''}<button type="submit" class="${BTN_LG_PRI}">${w.step && w.editId ? 'Save changes' : 'Continue'}</button></div></div>
     </form></div></div>`;
 };
+/* A website with or without https:// (www.fairmont.com, fairmont.com). Saved with https:// so the link opens. */
+const urlOk = (u) => /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/\S*)?$/i.test(String(u || '').trim());
+const withScheme = (u) => { const v = String(u || '').trim(); return !v || /^https?:\/\//i.test(v) ? v : 'https://' + v; };
 const validateBW = (w) => {
-  const e = {}; const urlOk = (u) => /^https?:\/\/[^\s.]+\.[^\s]{2,}$/i.test(u.trim());
+  const e = {};
   if (w.step === 0) {
     if (!w.picked) e.lookup = 'Search for your brand and select it to continue.';
     else {
       if (!w.logo) e.logo = 'Brand logo is required';
       if (!w.name.trim()) e.name = 'Brand name is required';
-      if (!urlOk(w.website || '')) e.website = 'Enter a valid URL';
+      if (!urlOk(w.website)) e.website = 'Enter a website, for example www.fairmont.com';
     }
   } else {
     if (!w.knows) e.knows = 'Choose an option to continue.';
@@ -2040,7 +2043,7 @@ document.addEventListener('submit', (e) => {
     if (w.step === 0) { w.step = 1; render(); return; }
     const mids = w.knows === 'yes' ? w.mids.map((m) => ({ ...m, value: m.value.trim(), acquirer: m.acquirer.trim(), outlet: m.outlet.trim(), location: m.location.trim(),
       terminals: m.terminals.filter((t) => t.value.trim()).map((t) => ({ ...t, value: t.value.trim(), tag: t.tag.trim(), name: t.tag.trim(), channel: tChan(m, t) })) })) : [];
-    const data = { name: w.name.trim(), website: w.website.trim(), logo: w.logo, atv: num(w.atv), orders: num(w.orders), budget: num(w.budget), socials: Object.fromEntries(Object.entries(w.socials).filter(([, v]) => v && v.trim())), mids };
+    const data = { name: w.name.trim(), website: withScheme(w.website), logo: w.logo, atv: num(w.atv), orders: num(w.orders), budget: num(w.budget), socials: Object.fromEntries(Object.entries(w.socials).filter(([, v]) => v && v.trim())), mids };
     if (w.editId) {
       Object.assign(brandById(w.editId), data); save(); toast('success', 'Brand updated successfully'); go(`#/brands/${w.editId}`);
     } else {
@@ -2051,9 +2054,9 @@ document.addEventListener('submit', (e) => {
   if (kind === 'settings') {
     const d = UI.settingsDraft || { ...DB.merchant }; const err = {};
     if (!d.name.trim()) err.name = 'Display name is required';
-    if (!/^https?:\/\/\S+\.\S{2,}$/i.test(d.website.trim())) err.website = 'Please enter a valid URL';
+    if (!urlOk(d.website)) err.website = 'Enter a website, for example www.yourcompany.com';
     if (Object.keys(err).length) { UI.settingsErr = err; render(true); return; }
-    DB.merchant = { name: d.name.trim(), website: d.website.trim() }; save(); UI.settingsEdit = false; UI.settingsErr = null; render(true); toast('success', 'Merchant profile updated');
+    DB.merchant = { name: d.name.trim(), website: withScheme(d.website) }; save(); UI.settingsEdit = false; UI.settingsErr = null; render(true); toast('success', 'Merchant profile updated');
   }
   if (kind === 'pw') {
     const p = UI.pw; const err = {};
@@ -2579,7 +2582,7 @@ render();
     mine.forEach(function (o) {
       var b = o.brand, n = noFor(b.id), x = bseen[b.id];
       if (!x) {
-        x = bseen[b.id] = { id: n, name: b.name, logo: PS.logo(b.domain, 256), website: 'www.' + b.domain, created: o.submitted,
+        x = bseen[b.id] = { id: n, name: b.name, logo: PS.logo(b.domain, 256), website: 'https://www.' + b.domain, created: o.submitted,
           atv: 0, orders: 0, budget: 0, socials: {}, mids: [], psId: b.id };
         bl.push(x);
       }
