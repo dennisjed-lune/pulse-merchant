@@ -2161,6 +2161,9 @@ render();
   var st = document.createElement('style');
   st.textContent = '[data-cx=labels],.cx-tag,.mx-tag,[data-ext=switch],[data-legend],#req-tip,.rid{display:none!important}';
   document.head.appendChild(st);
+  /* No question-mark cursor: the RFP tooltips are hidden here, so the tooltip script's cursor:help goes too (15 Dec 2026). */
+  var noHelp = function () { document.querySelectorAll('style').forEach(function (s) { if (s.textContent.indexOf('{cursor:help}') > -1) s.textContent = s.textContent.replace('[data-req],.rid,.badge{cursor:help}', ''); }); };
+  noHelp(); document.addEventListener('DOMContentLoaded', noHelp);
   var LEG = /^(Labels (come from|show what) our RFP answers|Showing only what our answers say)/;
   function clean() {
     document.querySelectorAll('span,div,p,small,em,b,i').forEach(function (e) {
