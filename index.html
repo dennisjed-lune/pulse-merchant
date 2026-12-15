@@ -347,6 +347,7 @@ const STATUS = {
   completed: { label: 'Completed', badge: 'bg-gray-100 text-gray-800' },
   rejected: { label: 'Rejected', badge: 'bg-[#ffe0e1] text-[#e60000]' },
   draft: { label: 'Draft', badge: 'bg-gray-100 text-gray-800' },
+  not_sent: { label: 'Not sent', badge: 'bg-[#ffe0e1] text-[#e60000]' },
 };
 const BANNER = {
   in_review: { title: 'Campaign submitted for review', box: 'bg-[#fef3c6]', title_c: 'text-[#e17100]',
@@ -631,6 +632,8 @@ if (!DB || DB.v !== 7 || (DEMO && (DB.day !== todayISO() || DB.rev !== 4))) DB =
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { /* storage blocked: demo still works in memory */ } };
 
 const brandById = (id) => DB.brands.find((b) => b.id === Number(id));
+const brandKey = (n) => String(n || '').toLowerCase().replace(/[^a-z0-9]/g, '');   // "Dunkin" and "Dunkin'" are one brand
+const brandNamed = (n, skip) => DB.brands.find((b) => b.id !== skip && brandKey(b.name) === brandKey(n));
 
 /* UI state that should not persist */
 const UI = {
@@ -770,7 +773,7 @@ const campaignRows = () => {
       <td class="${TD}"><div class="flex items-center gap-3">${logoTile(b)}<div class="flex min-w-0 flex-1 flex-col gap-1"><p class="text-gray-1100 truncate text-sm font-medium">${esc(c.name)}</p><p class="truncate text-xs font-medium text-gray-800">${esc(b?.name)}</p></div></div></td>
       <td class="${TD}">${window.MEXT ? window.MEXT.banksCell(c) : esc(c.bank || '-')}</td>
       <td class="${TD_TXT}">${c.pct}%</td>
-      <td class="${TD}">${badge(c.status)}</td>
+      <td class="${TD}">${badge(c.psErr ? 'not_sent' : c.status)}</td>
       <td class="${TD_TXT}">${fmtMDY(c.start)}</td>
       <td class="${TD_TXT} truncate">${c.end ? fmtMDY(c.end) : 'Till budget exhaust'}</td>
       <td class="${TD_TXT}">${dur}</td></tr>`;
@@ -923,7 +926,8 @@ const pageCampaign = (id) => {
   const c = DB.campaigns.find((x) => x.id === Number(id));
   if (!c) return notFound('Campaign not found', "The campaign you're looking for doesn't exist or was removed.", '#/campaigns', 'Back to campaigns');
   const b = brandById(c.brandId);
-  const ban = BANNER[c.status];
+  const ban = c.psErr ? { title: 'Campaign not sent to Lune', box: 'bg-[#ffe0e1]', title_c: 'text-[#e60000]', text: () => `${esc(c.psErr)} <button type="button" class="ml-1 underline font-bold text-[#e60000]" data-ps-resend="${c.id}">Send again</button>` }
+    : c.psPending ? { title: 'Sending the campaign to Lune', box: 'bg-[#fef3c6]', title_c: 'text-[#e17100]', text: () => 'This takes a few seconds.' } : BANNER[c.status];
   const ch = channelsOf(c);
   const distribution = `<div class="flex w-full items-center gap-5">
     ${[['ph:bank', 'Banks', window.MEXT && window.MEXT.bankNames(c).length ? window.MEXT.bankNames(c).length + (window.MEXT.bankNames(c).length === 1 ? ' bank' : ' banks') : 'Not sent yet'], ['ph:shopping-bag-open', 'Channels', ch.map((x) => CHANNEL[x].label).join(', ') || '-'], ['ph:map-pin', 'Location', c.location || 'UAE']].map(([i, l, v]) => `<div class="flex min-w-0 flex-1 items-center gap-2"><span class="bg-gray-100 text-primary-500 flex rounded-full p-3">${ic(i, 'size-4')}</span><span class="flex min-w-0 flex-1 flex-col gap-1"><span class="text-gray-800 text-sm leading-normal font-normal">${l}</span><span class="text-gray-1100 truncate text-sm leading-normal font-bold">${esc(v)}</span></span></div>`).join('')}</div>`;
@@ -931,7 +935,7 @@ const pageCampaign = (id) => {
     <div class="flex w-full flex-col justify-center gap-4">${crumbs('#/campaigns', 'Campaign', c.name)}
       <div class="flex h-16 items-center gap-4"><a href="#/campaigns" class="${BACK_BTN}">${ic('ph:caret-left', 'size-6')}<span class="sr-only">Back</span></a>
         <div class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border-[1.6px] border-gray-300 bg-white">${logoImg(b?.logo, b?.name)}</div>
-        <div class="flex min-w-0 flex-1 items-center gap-3"><h1 class="text-primary-800 truncate text-xl leading-6 font-bold">${esc(c.name)}</h1>${badge(c.status)}</div></div></div>
+        <div class="flex min-w-0 flex-1 items-center gap-3"><h1 class="text-primary-800 truncate text-xl leading-6 font-bold">${esc(c.name)}</h1>${badge(c.psErr ? 'not_sent' : c.status)}</div></div></div>
     <div class="grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-6 pb-5">
       <div class="flex min-w-0 flex-col gap-4">
         ${ban ? `<div class="flex w-full flex-col justify-center gap-1 rounded-lg px-4 py-3 ${ban.box}"><span class="text-sm leading-normal font-bold wrap-break-word ${ban.title_c}">${ban.title}</span><span class="text-xs leading-normal font-semibold wrap-break-word text-gray-800">${ban.text(c)}</span></div>` : ''}
@@ -1212,6 +1216,7 @@ const validateBW = (w) => {
     else {
       if (!w.logo) e.logo = 'Brand logo is required';
       if (!w.name.trim()) e.name = 'Brand name is required';
+      else if (brandNamed(w.name, w.editId)) e.name = `${brandNamed(w.name, w.editId).name} is already one of your brands. Open it from Brands to add a campaign.`;
       if (!urlOk(w.website)) e.website = 'Enter a website, for example www.fairmont.com';
     }
   } else {
@@ -1852,9 +1857,9 @@ const lookupMenu = (input) => {
   const q = input.value.trim().toLowerCase();
   UI.bw.lookup = input.value;
   if (!q) { closePop(); return; }
-  const taken = new Set(DB.brands.map((b) => b.name));
+  const taken = new Set(DB.brands.map((b) => brandKey(b.name)));
   const res = CATALOG.filter((b) => b.name.toLowerCase().includes(q));
-  const items = res.slice(0, 6).map((b) => `<div class="x-opt ${taken.has(b.name) ? 'opacity-50' : ''}" style="padding-right:8px;gap:12px" data-name="${esc(b.name)}"><div class="flex items-center justify-center overflow-hidden size-[34px] shrink-0 rounded-[8.5px] border border-gray-100 bg-white"><img src="${esc(b.logo)}" alt="" class="size-full object-contain"></div><span class="flex min-w-0 flex-col gap-1"><span class="text-gray-1100 truncate text-sm leading-normal font-medium">${esc(b.name)}</span><span class="truncate text-xs leading-normal font-normal text-gray-700">${taken.has(b.name) ? 'Already onboarded to your account' : esc(b.website)}</span></span></div>`).join('');
+  const items = res.slice(0, 6).map((b) => `<div class="x-opt ${taken.has(brandKey(b.name)) ? 'opacity-50' : ''}" style="padding-right:8px;gap:12px" data-name="${esc(b.name)}"><div class="flex items-center justify-center overflow-hidden size-[34px] shrink-0 rounded-[8.5px] border border-gray-100 bg-white"><img src="${esc(b.logo)}" alt="" class="size-full object-contain"></div><span class="flex min-w-0 flex-col gap-1"><span class="text-gray-1100 truncate text-sm leading-normal font-medium">${esc(b.name)}</span><span class="truncate text-xs leading-normal font-normal text-gray-700">${taken.has(b.name) ? 'Already onboarded to your account' : esc(b.website)}</span></span></div>`).join('');
   const html = `${items || '<p class="px-2 py-3 text-sm text-gray-700">No brands found</p>'}<div class="my-1 h-px bg-gray-300"></div><div class="flex w-full items-center gap-3 px-1 py-1.5"><span class="bg-primary-50 flex items-center rounded-lg p-3">${ic('lucide:sparkles', 'text-primary-500 size-4')}</span><span class="flex min-w-0 flex-1 flex-col gap-1"><span class="text-gray-1100 text-sm leading-normal font-medium">Can't find your brand?</span><span class="text-xs leading-normal font-normal text-gray-700">Contact sales to add a new brand.</span></span><a href="mailto:sales@lunedata.io" class="text-primary-500 flex items-center gap-1 text-sm font-semibold hover:underline">Contact Sales${ic('lucide:arrow-right', 'size-4')}</a></div>`;
   const label = input.closest('label');
   const el = openPop(label, html, { width: Math.max(380, label.offsetWidth * 0.55), keepFocus: true });
@@ -1862,7 +1867,7 @@ const lookupMenu = (input) => {
   el.addEventListener('click', (e) => {
     const it = e.target.closest('[data-name]'); if (!it) return;
     e.stopPropagation();
-    if (taken.has(it.dataset.name)) { toast('info', 'Brand already onboarded', `${it.dataset.name} is already in your brands list.`); return; }
+    if (taken.has(brandKey(it.dataset.name))) { toast('info', 'Brand already onboarded', `${brandNamed(it.dataset.name).name} is already in your brands list.`); return; }
     const b = cat(it.dataset.name);
     Object.assign(UI.bw, { picked: true, lookup: b.name, name: b.name, website: b.website, logo: b.logo });
     delete UI.bw.err.lookup; closePop(); render(true);
@@ -2033,7 +2038,7 @@ document.addEventListener('submit', (e) => {
     if (Object.keys(w.err).length) { render(true); return; }
     if (w.step < 2) { w.step++; render(); $('#scroller') && ($('#scroller').scrollTop = 0); return; }
     const id = ++DB.nextId;
-    DB.campaigns.unshift({ id, ...wizAsCampaign(w), name: w.name.trim(), status: 'in_review', bank: null, location: 'UAE', created: new Date().toISOString(), updated: new Date().toISOString(), end: w.end || null });
+    DB.campaigns.unshift({ id, made: 1, ...wizAsCampaign(w), name: w.name.trim(), status: 'in_review', bank: null, location: 'UAE', created: new Date().toISOString(), updated: new Date().toISOString(), end: w.end || null });
     if (w.draftId) DB.drafts = DB.drafts.filter((d) => d.id !== w.draftId);
     save();
     successDialog(' Campaign submitted successfully! ', `"${esc(w.name.trim())}" is with Lune. Lune reviews it, then each bank approves it. It goes live at each bank after that bank approves it.`, [{ label: ' Go to Campaign ', href: '#/campaigns', primary: true }]);
@@ -2048,7 +2053,7 @@ document.addEventListener('submit', (e) => {
     if (w.editId) {
       Object.assign(brandById(w.editId), data); save(); toast('success', 'Brand updated successfully'); go(`#/brands/${w.editId}`);
     } else {
-      const id = ++DB.nextId; DB.brands.unshift({ id, created: todayISO(), ...data }); save();
+      const id = ++DB.nextId; DB.brands.unshift({ id, made: 1, created: todayISO(), ...data }); save();
       successDialog(`${esc(data.name)} is onboarded!`, 'Your brand has been successfully onboarded. You can now create a campaign or view the brand details.', [{ label: ' View Brand ', href: `#/brands/${id}` }, { label: ' Create Campaign ', href: `#/campaigns/create?brandId=${id}`, primary: true }]);
     }
   }
@@ -2525,6 +2530,13 @@ render();
     used[n] = id; brandNo[id] = n; brandOf[n] = id; return n;
   };
   var offerNo = function (id) { return +id.replace(/^CR-/, ''); };
+  /* One brand, however it is written: "Dunkin" and "Dunkin'" are the same brand; so are two brands with one website */
+  var normName = function (n) { return String(n || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+  var hostOf = function (u) { return String(u || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[\/?#]/)[0]; };
+  var sameBrand = function (x, b) { return normName(x.name) === normName(b.name) || (!!hostOf(b.website) && hostOf(x.website || x.domain) === hostOf(b.website)); };
+  var storeBrand = function (b) { var L = (PS.state && PS.state.brands) || []; return L.filter(function (x) { return sameBrand(x, b); })[0] || null; };
+  var tried = {};   // campaigns sent once since this page opened
+  var madeHere = function (x) { return !!x && (x.made || x.id > 400); };   // the built-in sample data uses ids up to 400
   var midNo = 0, mapMid = {}, mapTid = {}, midBack = {}, tidBack = {};
   var midId = function (v) { if (!mapMid[v]) { mapMid[v] = 20000 + (++midNo); midBack[mapMid[v]] = v; } return mapMid[v]; };
   var tidId = function (v) { if (!mapTid[v]) { mapTid[v] = 30000 + (++midNo); tidBack[mapTid[v]] = v; } return mapTid[v]; };
@@ -2624,8 +2636,16 @@ render();
       if (o) { c.psSent = o.id; alias[c.id] = offerNo(o.id); }
       return !!o;
     };
-    var local = (D.campaigns || []).filter(function (c) { return c.psLocal && !stored(c); });
-    D.brands.length = 0; Array.prototype.push.apply(D.brands, bl);
+    /* Brands added here: one the store already has (same name or website) becomes that brand; a new one stays until its first campaign reaches the store */
+    var keepB = [], keepId = {};
+    (D.brands || []).filter(function (b) { return !b.psId && madeHere(b); }).forEach(function (b) {
+      var same = bl.filter(function (x) { return sameBrand(x, b); })[0];
+      if (same) (D.campaigns || []).concat(D.drafts || []).forEach(function (c) { if (c.brandId === b.id) c.brandId = same.id; });
+      else { keepB.push(b); keepId[b.id] = 1; }
+    });
+    var unsent = function (c) { return !c.ps && madeHere(c) && c.status === 'in_review'; };   // submitted here, the store has no copy yet
+    var local = (D.campaigns || []).filter(function (c) { return (c.psLocal || unsent(c)) && !stored(c); });
+    D.brands.length = 0; Array.prototype.push.apply(D.brands, keepB.concat(bl));
     D.campaigns.length = 0; Array.prototype.push.apply(D.campaigns, local.concat(cl.sort(function (a, b) { return a.created < b.created ? 1 : a.created > b.created ? -1 : b.id - a.id; })));
     D.merchant = { name: PS.MERCHANT.name, website: 'https://www.' + PS.MERCHANT.web };
     var ui = window.__M_UI && window.__M_UI();   // Analytics opens on the brand of the largest live campaign
@@ -2634,7 +2654,8 @@ render();
       var top = cl.filter(function (c) { return c.status === 'live'; }).sort(function (x, y) { return y.budget - x.budget; })[0];
       if (top) ui.ma.brand = top.brandId;
     }
-    D.drafts = (D.drafts || []).filter(function (d) { return !d.brandId || brandOf[d.brandId]; });
+    D.drafts = (D.drafts || []).filter(function (d) { return !d.brandId || brandOf[d.brandId] || keepId[d.brandId]; });
+    local.forEach(function (c) { if (!c.psPending && !c.psSent && !tried[c.id]) { tried[c.id] = 1; setTimeout(function () { send(c); }, 0); } });   // send what did not reach Lune
     try { localStorage.setItem('lunePulseMerchantDemo-shared', JSON.stringify(D)); } catch (e) {}
     var a = document.activeElement, tag = a && a.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;   // never redraw under someone typing
@@ -2645,30 +2666,41 @@ render();
   function send(c) {
     var D = DB(), b = D.brands.filter(function (x) { return x.id === c.brandId; })[0];
     var toast = H.toast || function () {};
-    if (!b || !b.psId) { c.psErr = 'not in the store'; toast('error', 'Campaign not sent', (b ? b.name : 'This brand') + ' is not set up with Lune yet.'); return; }
+    c.psLocal = true; tried[c.id] = 1;
+    if (!b) { c.psErr = 'The brand of this campaign is missing. Create the campaign again.'; toast('error', 'Campaign not sent to Lune', c.psErr); if (window.__M_RENDER) window.__M_RENDER(true); return; }
+    var sb = b.psId ? null : storeBrand(b), bid = b.psId || (sb && sb.id) || null, bname = sb ? sb.name : b.name;
     var mids = (b.mids || []).filter(function (m) { return (c.mids || []).indexOf(m.id) >= 0; }).map(function (m) {
       return { mid: m.value, terminals: (m.terminals || []).filter(function (t) { return (c.tids || []).indexOf(t.id) >= 0; }).map(function (t) { return { tid: t.value, channel: t.channel }; }) };
     });
     var chans = {}; mids.forEach(function (m) { m.terminals.forEach(function (t) { chans[t.channel] = 1; }); });
     var chan = chans.online && chans.in_store ? 'In store and online' : chans.online ? 'Online' : 'In store';
-    var p = { brand_id: b.psId, title: b.name + ' · ' + c.name, cb: c.pct, cap: c.cap, min: c.minSpend || 0, budget: c.budget,
+    var p = { brand_id: bid, brand_new: bid ? undefined : { name: b.name, domain: hostOf(b.website) }, title: bname + ' · ' + c.name, cb: c.pct, cap: c.cap, min: c.minSpend || 0, budget: c.budget,
       from: c.start, to: c.end || null, chan: chan, refund: c.hold || 30, mids: mids,
-      desc: 'Get ' + c.pct + '% cashback at ' + b.name + (c.minSpend ? '. Minimum spend AED ' + c.minSpend + '.' : '.'),
+      desc: 'Get ' + c.pct + '% cashback at ' + bname + (c.minSpend ? '. Minimum spend AED ' + c.minSpend + '.' : '.'),
       meta: { goal: GOAL_TXT[c.goal] || 'Increase transaction frequency', mode: c.mode === 'until_exhausted' ? 'Until exhausted' : 'Fixed Duration',
         source: 'Direct merchant', merchant: PS.MERCHANT.name, by: D.user && D.user.email, capTx: c.capTx || null, ex: 'Publicly available', hub: {}, wallet: {} } };
-    c.psLocal = true; c.psPending = true;
+    c.psPending = true; delete c.psErr;
     PS.newRequest(p).then(function (r) {
-      c.psPending = false; c.psSent = r && r.id;
+      c.psPending = false; c.psSent = r && r.id; delete c.psErr;
       if (r && r.id) { alias[c.id] = offerNo(r.id); if (location.hash.indexOf('#/campaigns/' + c.id) === 0) location.replace('#/campaigns/' + alias[c.id]); }
     }).catch(function (e) {
-      c.psPending = false; c.psErr = String(e && e.message || e);
-      toast('error', 'Campaign not sent to Lune', c.psErr.slice(0, 140));
+      var m = String(e && e.message || e);
+      c.psPending = false; c.psErr = /Unknown brand/i.test(m) ? 'Lune has not set up ' + b.name + ' yet. Send the campaign again later.' : m.slice(0, 160);
+      try { localStorage.setItem('lunePulseMerchantDemo-shared', JSON.stringify(D)); } catch (x) {}
+      toast('error', 'Campaign not sent to Lune', c.psErr);
+      if (window.__M_RENDER) window.__M_RENDER(true);
     });
   }
+  document.addEventListener('click', function (e) {   // "Send again" on a campaign that did not reach Lune
+    var t = e.target.closest && e.target.closest('[data-ps-resend]'); if (!t) return;
+    e.preventDefault(); e.stopPropagation();
+    var c = (DB().campaigns || []).filter(function (x) { return String(x.id) === t.dataset.psResend; })[0];
+    if (c && !c.psPending) { send(c); if (window.__M_RENDER) window.__M_RENDER(true); }
+  }, true);
   document.addEventListener('submit', function (e) {
     if (!e.target || e.target.dataset.form !== 'wiz') return;
     setTimeout(function () {
-      (DB().campaigns || []).forEach(function (c) { if (!c.ps && !c.psLocal && c.status === 'in_review') send(c); });
+      (DB().campaigns || []).forEach(function (c) { if (!c.ps && !c.psLocal && !tried[c.id] && c.status === 'in_review') send(c); });
     }, 0);
   });
 
