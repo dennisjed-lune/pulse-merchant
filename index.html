@@ -1403,7 +1403,7 @@ const maSlice = (c) => {
 const maSum = (list, k) => list.reduce((s, x) => s + x[k], 0);
 const maFmt = (n) => Number(Math.round(n)).toLocaleString('en-US');
 const maAED = (n) => `AED ${maFmt(n)}`;
-const maK = (n) => (n >= 1e6 ? `AED ${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}m` : n >= 1000 ? `AED ${Math.round(n / 1000)}k` : `AED ${Math.round(n)}`);
+const maK = (n) => (n >= 1e6 ? `AED ${+(n / 1e6).toFixed(2)}m` : n >= 1000 ? `AED ${+(n / 1000).toFixed(2)}k` : `AED ${Math.round(n)}`);
 const maPct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const maX = (gmv, net) => (net ? (gmv / net).toFixed(1) : '0.0');
 
@@ -1484,19 +1484,19 @@ const maChart = (S, all, firstWeek) => {
   const vis = lines.filter((l) => !UI.ma.hidden.includes(String(l.id)));
   const max = Math.max(1, ...vis.flatMap((l) => l.vals.filter((v) => v != null)));
   const step = (() => { const raw = max / 4; const mag = 10 ** Math.floor(Math.log10(raw)); return [1, 1.5, 2, 2.5, 3, 5, 7.5, 10].map((k) => k * mag).find((v) => v >= raw); })();
-  const top = step * 4, W = 900, H = 240, L = 64, R = 12, T = 10, B = 28;
+  const top = step * 4, W = Math.max(320, Math.round(UI.ma.cw || 900)), H = 240, L = 64, R = 12, T = 10, B = 28;
   const x = (i) => L + (weeks.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (weeks.length - 1));
   const y = (v) => T + (1 - v / top) * (H - T - B);
   const fmtY = (v) => (m === 'red' ? maFmt(v) : maK(v));
   const grid = [0, 1, 2, 3, 4].map((k) => `<line x1="${L}" x2="${W - R}" y1="${y(k * step)}" y2="${y(k * step)}" stroke="#e1e1e1" ${k ? 'stroke-dasharray="3 4"' : ''}/><text x="${L - 10}" y="${y(k * step) + 4}" text-anchor="end" class="ma-ax">${fmtY(k * step)}</text>`).join('');
-  const every = Math.ceil(weeks.length / 13);
-  const xl = weeks.map((w, i) => (i % every ? '' : `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" class="ma-ax">${parseD(w).getDate()} ${MONTHS[parseD(w).getMonth()]}</text>`)).join('');
+  const every = Math.ceil(weeks.length / Math.max(2, Math.floor((W - L - R) / 64)));
+  const xl = weeks.map((w, i) => (i % every ? '' : `<text x="${x(i)}" y="${H - 8}" text-anchor="${x(i) > W - R - 24 ? 'end' : 'middle'}" class="ma-ax">${parseD(w).getDate()} ${MONTHS[parseD(w).getMonth()]}</text>`)).join('');
   const path = (l) => { let d = '', on = false; l.vals.forEach((v, i) => { if (v == null) { on = false; return; } d += `${on ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; on = true; }); return `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="${l.total ? 2.6 : 1.6}" stroke-linejoin="round" stroke-linecap="round"/>`; };
-  window.__maChart = { weeks, lines: vis, x, y, W, H, L, R, m };
+  window.__maChart = { weeks, lines: vis, x, y, W, H, L, R, m }; window.__maArgs = [S, all, firstWeek];
   const legend = lines.length > 1 ? `<div class="flex flex-wrap gap-2">${lines.map((l) => `<button type="button" data-act="ma-line" data-id="${l.id}" class="ma-leg ${UI.ma.hidden.includes(String(l.id)) ? 'is-off' : ''}"><span style="background:${l.color}"></span>${esc(l.name)}</button>`).join('')}</div>` : '';
   return `<div class="${MA_CARD} gap-4"><div class="flex items-center justify-between gap-4">${maTitle('Campaign performance', MA_TIPS.perf)}
     <div class="ma-seg">${[['gmv', 'GMV'], ['red', 'Redemptions']].map(([k, l]) => `<button type="button" data-act="ma-metric" data-m="${k}" class="${m === k ? 'is-on' : ''}">${l}</button>`).join('')}</div></div>
-    <div class="relative" id="ma-chart"><svg viewBox="0 0 ${W} ${H}" class="block w-full" preserveAspectRatio="none" style="height:${H}px">${grid}${xl}<line id="ma-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#9a9a9a" stroke-dasharray="3 3" style="display:none"/>${vis.map(path).join('')}<g id="ma-dots"></g><rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="ma-hit"/></svg><div id="ma-hover" class="ma-hover" style="display:none"></div></div>
+    <div class="relative" id="ma-chart"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="block" style="width:100%;height:${H}px">${grid}${xl}<line id="ma-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#9a9a9a" stroke-dasharray="3 3" style="display:none"/>${vis.map(path).join('')}<g id="ma-dots"></g><rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="ma-hit"/></svg><div id="ma-hover" class="ma-hover" style="display:none"></div></div>
     ${legend}</div>`;
 };
 
@@ -1628,7 +1628,11 @@ const pageAnalytics = (q) => {
 
 /* chart hover */
 const maMount = () => {
-  const hit = $('#ma-hit'), ch = window.__maChart; if (!hit || !ch) return;
+  let hit = $('#ma-hit'), ch = window.__maChart; if (!hit || !ch) return;
+  /* draw the chart at its real pixel width, so numbers and lines are not stretched */
+  const wrapEl = $('#ma-chart'), cw = Math.max(320, Math.round(wrapEl.clientWidth));
+  if (wrapEl.clientWidth && cw !== ch.W && window.__maArgs) { UI.ma.cw = cw; wrapEl.parentElement.outerHTML = maChart(...window.__maArgs); hit = $('#ma-hit'); ch = window.__maChart; if (!hit) return; }
+  if (hit.dataset.bound) return; hit.dataset.bound = '1';
   const svg = hit.ownerSVGElement, box = $('#ma-hover'), cross = $('#ma-cross'), dots = $('#ma-dots');
   const show = (e) => {
     const r = svg.getBoundingClientRect(); const px = ((e.clientX - r.left) / r.width) * ch.W;
@@ -2005,6 +2009,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePop
 
 document.addEventListener('scroll', (e) => { if (popState && !e.target.closest?.('.x-pop')) placePop(); }, true);
 window.addEventListener('resize', placePop);
+let maResizeT; window.addEventListener('resize', () => { clearTimeout(maResizeT); maResizeT = setTimeout(() => { if (route().path === '/analytics') maMount(); }, 120); });
 
 /* forms */
 document.addEventListener('submit', (e) => {
