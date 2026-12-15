@@ -15,6 +15,9 @@ def patch(old, new):
     assert old in s, 'hook not found: ' + old[:90]
     s = s.replace(old, new, 1)
 # Wizard step 1: offer type and funding before Campaign Settings; more rules after it
+# Analytics, campaign live today: no "first 0 days (Dec 15–14)" before the first nightly update (15 Dec 2026)
+patch('These figures cover the first ${diffDays(first.c.start, MA_ASOF) + 1} days of purchases (${fmtMD(first.c.start)}–${parseD(MA_ASOF).getDate()}) and grow with each nightly update.',
+      "${diffDays(first.c.start, MA_ASOF) < 0 ? 'These figures cover today\\'s purchases so far' : `These figures cover the first ${diffDays(first.c.start, MA_ASOF) + 1} day${diffDays(first.c.start, MA_ASOF) ? 's' : ''} of purchases (${fmtMD(first.c.start)}–${parseD(MA_ASOF).getDate()})`} and grow with each nightly update.")
 patch('<div class="flex flex-col gap-3"><p class="text-gray-1100 text-base leading-normal font-semibold">Campaign Settings</p>',
       '${window.MEXT ? window.MEXT.typeSection(w) : \'\'}<div class="flex flex-col gap-3"><p class="text-gray-1100 text-base leading-normal font-semibold">Campaign Settings</p>')
 patch("    </div></div></div>`;\n};\nconst midState", "    </div></div>${window.MEXT ? window.MEXT.rulesSection(w) : ''}</div>`;\n};\nconst midState")
