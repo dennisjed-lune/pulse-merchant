@@ -2054,9 +2054,9 @@ document.addEventListener('submit', (e) => {
       terminals: m.terminals.filter((t) => t.value.trim()).map((t) => ({ ...t, value: t.value.trim(), tag: t.tag.trim(), name: t.tag.trim(), channel: tChan(m, t) })) })) : [];
     const data = { name: w.name.trim(), website: withScheme(w.website), logo: w.logo, atv: num(w.atv), orders: num(w.orders), budget: num(w.budget), socials: Object.fromEntries(Object.entries(w.socials).filter(([, v]) => v && v.trim())), mids };
     if (w.editId) {
-      Object.assign(brandById(w.editId), data); save(); toast('success', 'Brand updated successfully'); go(`#/brands/${w.editId}`);
+      Object.assign(brandById(w.editId), data); save(); if (window.__PS_BRAND_SAVE) window.__PS_BRAND_SAVE(brandById(w.editId)); toast('success', 'Brand updated successfully'); go(`#/brands/${w.editId}`);
     } else {
-      const id = ++DB.nextId; DB.brands.unshift({ id, made: 1, created: todayISO(), ...data }); save();
+      const id = ++DB.nextId; DB.brands.unshift({ id, made: 1, created: todayISO(), ...data }); save(); if (window.__PS_BRAND_SAVE) window.__PS_BRAND_SAVE(DB.brands[0]);
       successDialog(`${esc(data.name)} is onboarded!`, 'Your brand has been successfully onboarded. You can now create a campaign or view the brand details.', [{ label: ' View Brand ', href: `#/brands/${id}` }, { label: ' Create Campaign ', href: `#/campaigns/create?brandId=${id}`, primary: true }]);
     }
   }
@@ -2443,6 +2443,7 @@ render();
     toggle: function (what, id, on) { return after(rpc('pulse_toggle', { p_what: what, p_id: id, p_on: !!on })); },
     offerTerms: function (offerId, t) { return rpc('pulse_offer_terms', { p_offer: offerId, p_args: t || {} }); },   // name, description, budget, mode, refund window (018)
     newRequest: function (p) { return after(rpc('pulse_new_request', { p: p })); },
+    onboardBrand: function (p) { return after(rpc('pulse_brand_onboard', { p: p })); },   // portal onboarding or brand edit: brand + merchant + MIDs (023)
     /* The merchant group the merchant portal signs in as. It runs every CLO request (CR-); sourced offers (SO-) come from partners. */
     MERCHANT: { name: 'Gulf Lifestyle Group', legal: 'Gulf Lifestyle Group LLC', web: 'gulflifestyle.ae' },
     merchantOffer: function (o) { return o.kind === 'clo' && /^CR-/.test(o.id); },
@@ -2600,7 +2601,13 @@ render();
     var D = DB(); if (!D) return;
     var mine = s.offers.filter(PS.merchantOffer);
     /* Brands: each brand the merchant runs a campaign for, with the MIDs and terminals of its campaigns */
-    var bl = [], bseen = {};
+    var bl = [], bseen = {}, ME = PS.MERCHANT.name;
+    /* A brand onboarded here keeps its number once the store holds it, so links to it keep working */
+    (D.brands || []).forEach(function (b) {
+      if (b.psId || !madeHere(b)) return;
+      var sb = (s.brands || []).filter(function (x) { return x.merchant === ME && sameBrand(x, b); })[0];
+      if (sb && !brandNo[sb.id] && !used[b.id]) { brandNo[sb.id] = b.id; brandOf[b.id] = sb.id; used[b.id] = sb.id; }
+    });
     mine.forEach(function (o) {
       var b = o.brand, n = noFor(b.id), x = bseen[b.id];
       if (!x) {
@@ -2616,6 +2623,24 @@ render();
         x.mids.push({ id: id, value: m.mid, acquirer: ACQ[i % ACQ.length], channel: st ? 'in_store' : 'online', outlet: b.name + (st ? ' outlet ' + (x.mids.length + 1) : ' online'), location: st ? 'UAE' : '',
           terminals: (m.terminals || []).map(function (t, k) { return { id: tidId(t.tid), value: t.tid, channel: t.channel === 'online' ? 'online' : 'in_store', tag: t.channel === 'online' ? 'Online checkout' : 'Counter ' + (k + 1), name: t.channel === 'online' ? 'Online checkout' : 'Counter ' + (k + 1) }; }) });
         if (on && st) { /* one MID with both channels stays one row; the terminals carry the channel */ }
+      });
+    });
+    /* Brands this merchant onboarded in the store (023), also before their first campaign: website, MIDs and terminals from meta */
+    (s.brands || []).forEach(function (b) {
+      if (b.merchant !== ME) return;
+      var m = b.meta || {}, x = bseen[b.id];
+      if (!x) {
+        x = bseen[b.id] = { id: noFor(b.id), name: b.name, logo: m.logo || PS.logo(b.domain, 256), website: m.website || 'https://www.' + b.domain, created: m.created || s.today,
+          atv: +m.atv || 0, orders: +m.orders || 0, budget: +m.budget || 0, socials: m.socials || {}, mids: [], psId: b.id };
+        bl.push(x);
+      } else {
+        if (m.website) x.website = m.website; if (m.logo) x.logo = m.logo; if (m.socials) x.socials = m.socials;
+        ['atv', 'orders', 'budget'].forEach(function (k) { if (m[k]) x[k] = +m[k]; });
+      }
+      (m.mids || []).forEach(function (mm) {
+        var id = midId(mm.value); if (x.mids.some(function (y) { return y.id === id; })) return;
+        x.mids.push({ id: id, value: mm.value, acquirer: mm.acquirer || '', channel: mm.channel || 'in_store', outlet: mm.outlet || '', location: mm.location || '',
+          terminals: (mm.terminals || []).map(function (t) { return { id: tidId(t.value), value: t.value, channel: t.channel || 'in_store', tag: t.tag || '', name: t.tag || '' }; }) });
       });
     });
     /* Campaigns */
@@ -2649,8 +2674,16 @@ render();
     var keepB = [], keepId = {};
     (D.brands || []).filter(function (b) { return !b.psId && madeHere(b); }).forEach(function (b) {
       var same = bl.filter(function (x) { return sameBrand(x, b); })[0];
-      if (same) (D.campaigns || []).concat(D.drafts || []).forEach(function (c) { if (c.brandId === b.id) c.brandId = same.id; });
-      else { keepB.push(b); keepId[b.id] = 1; }
+      if (same) {
+        if (same.id === b.id) return;   // same number: nothing to move
+        (D.campaigns || []).concat(D.drafts || []).forEach(function (c) { if (c.brandId === b.id) c.brandId = same.id; });
+        var ui = window.__M_UI && window.__M_UI(); if (ui && ui.wiz && ui.wiz.brandId === b.id) ui.wiz.brandId = same.id;
+        var h = location.hash, re = new RegExp('(#/brands/|brandId=)' + b.id + '(?!\\d)');
+        if (re.test(h)) location.replace(h.replace(re, '$1' + same.id));
+      } else {
+        keepB.push(b); keepId[b.id] = 1;
+        if (storeBrand(b) && !tried['b' + b.id]) { tried['b' + b.id] = 1; setTimeout(function () { saveBrand(b); }, 0); }   // onboarded here before 023: register it now
+      }
     });
     var unsent = function (c) { return !c.ps && madeHere(c) && c.status === 'in_review'; };   // submitted here, the store has no copy yet
     var local = (D.campaigns || []).filter(function (c) { return (c.psLocal || unsent(c)) && !stored(c); });
@@ -2670,6 +2703,18 @@ render();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;   // never redraw under someone typing
     if (window.__M_RENDER) window.__M_RENDER(true);
   }
+
+  /* Onboarding and brand edits go to the store, so Pulse Admin and LuneHub see the brand (023) */
+  function saveBrand(b) {
+    var toast = H.toast || function () {}, sb = b.psId ? null : storeBrand(b);
+    var logo = /^data:/.test(b.logo || '') && b.logo.length > 30000 ? '' : (b.logo || '');
+    var meta = { website: b.website || '', logo: logo, created: b.created || '', atv: b.atv || 0, orders: b.orders || 0, budget: b.budget || 0, socials: b.socials || {},
+      mids: (b.mids || []).map(function (m) { return { value: m.value, acquirer: m.acquirer || '', channel: m.channel || 'in_store', outlet: m.outlet || '', location: m.location || '',
+        terminals: (m.terminals || []).map(function (t) { return { value: t.value, channel: t.channel || 'in_store', tag: t.tag || t.name || '' }; }) }; }) };
+    return PS.onboardBrand({ brand_id: b.psId || (sb && sb.id) || null, name: b.name, domain: hostOf(b.website), merchant: PS.MERCHANT.name, meta: meta })
+      .catch(function (e) { toast('error', 'Brand not saved with Lune', String(e && e.message || e).slice(0, 160)); });
+  }
+  window.__PS_BRAND_SAVE = saveBrand;
 
   /* A campaign the merchant submits: the app adds it to its list first, then this sends it to the store */
   function send(c) {
