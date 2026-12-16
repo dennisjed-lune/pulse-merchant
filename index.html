@@ -493,8 +493,8 @@ const seedDemo = () => {
   return {
     v: 7, rev: 4, data: 'demo', day: T, authed: false, nextId: 400, nextMid: 1000,
     merchant: { name: 'Gulf Lifestyle Group', website: 'https://www.gulflifestyle.ae' },
-    user: { email: 'reem.k@gulflifestyle.ae', joined: t(-150) },
-    team: ['reem.k@gulflifestyle.ae', 'omar.h@gulflifestyle.ae', 'marketing@gulflifestyle.ae'],
+    user: { email: 'dennis@gulflifestyle.ae', joined: t(-150) },
+    team: ['dennis@gulflifestyle.ae', 'omar.h@gulflifestyle.ae', 'marketing@gulflifestyle.ae'],
     brands, campaigns, drafts: [],
   };
 };
@@ -619,8 +619,8 @@ const seed = () => {
   return {
     v: 7, authed: false, nextId: 400, nextMid: 1000,
     merchant: { name: 'Gulf Lifestyle Group', website: 'https://www.gulflifestyle.ae' },
-    user: { email: 'reem.k@gulflifestyle.ae', joined: '2026-08-25' },
-    team: ['reem.k@gulflifestyle.ae', 'omar.h@gulflifestyle.ae', 'marketing@gulflifestyle.ae'],
+    user: { email: 'dennis@gulflifestyle.ae', joined: '2026-08-25' },
+    team: ['dennis@gulflifestyle.ae', 'omar.h@gulflifestyle.ae', 'marketing@gulflifestyle.ae'],
     brands, campaigns, drafts,
   };
 };
@@ -1279,10 +1279,10 @@ const pageSignIn = () => `<div class="x-auth-bg"><i style="width:520px;height:52
     <div class="flex w-full flex-col items-center gap-4 text-center"><a href="index.html" title="Back to demo home" class="size-12 [&_svg]:size-12">${(LOGO_SVG || '').replace(/viewBox="[^"]+"/, 'viewBox="0 0 28 28"').replace(/width="\d+"/, 'width="48"').replace(/height="\d+"/, 'height="48"')}</a>
       <div class="flex w-full flex-col items-center gap-2"><h1 class="text-gray-1100 text-[32px] leading-[1.2] font-bold">Welcome back to Lune Pulse</h1><p class="text-base font-medium text-gray-700"> Log in to manage your cashback campaigns and track performance </p></div></div>
     <form data-form="signin" class="flex w-full flex-col gap-8"><div class="flex w-full flex-col gap-5">
-      <div class="grid group gap-1.5"><label class="text-body font-medium text-label">Email Address</label><div class="${INPUT_SHELL}"><input id="si-email" type="email" data-signin="1" value="${esc(DB.user.email)}" placeholder="Enter Email" class="${INPUT}"><div class="pr-3 text-text-muted">${ic('ph:envelope', 'size-5')}</div></div></div>
-      <div class="grid group gap-1.5"><label class="text-body font-medium text-label">Password</label><div class="${INPUT_SHELL}"><input id="si-pass" type="password" data-signin="1" placeholder="Enter Password" class="${INPUT}"><div class="pr-3"><button type="button" data-act="pw-toggle" class="flex items-center justify-center size-6 rounded-md text-text-muted cursor-pointer">${ic('lucide:eye', 'size-4')}</button></div></div></div>
+      <div class="grid group gap-1.5"><label class="text-body font-medium text-label">Email Address</label><div class="${INPUT_SHELL}"><input id="si-email" type="email" data-signin="1" value="dennis@gulflifestyle.ae" placeholder="Enter Email" class="${INPUT}"><div class="pr-3 text-text-muted">${ic('ph:envelope', 'size-5')}</div></div></div>
+      <div class="grid group gap-1.5"><label class="text-body font-medium text-label">Password</label><div class="${INPUT_SHELL}"><input id="si-pass" type="password" data-signin="1" value="123456" placeholder="Enter Password" class="${INPUT}"><div class="pr-3"><button type="button" data-act="pw-toggle" class="flex items-center justify-center size-6 rounded-md text-text-muted cursor-pointer">${ic('lucide:eye', 'size-4')}</button></div></div></div>
       <a href="#" data-act="forgot" class="text-focus-light self-end text-base font-medium hover:underline">Forgot Password?</a></div>
-      <button id="si-btn" type="submit" disabled class="${BTN_BASE} gap-2 h-12 w-full rounded-lg bg-primary-500 hover:bg-primary-500/90 text-base font-semibold text-white">Login</button>
+      <button id="si-btn" type="submit" class="${BTN_BASE} gap-2 h-12 w-full rounded-lg bg-primary-500 hover:bg-primary-500/90 text-base font-semibold text-white">Login</button>
       <p class="text-center text-xs font-medium text-gray-700">Demo environment. Any email and password will sign you in.</p>
     </form></div></div>`;
 
