@@ -1294,6 +1294,7 @@ const MA_COLORS = ['#3d70d9', '#8b5cd6', '#e8833a', '#d64f8b', '#2aa3a3', '#b893
 const MA_TOTAL = '#0a634d';
 const MA_TIPS = {
   perf: 'Weekly totals, Monday to Sunday. Hover the chart to see every line for that week.',
+  perfDay: 'Daily totals for the first three weeks of a campaign. Then the chart shows weekly totals. Hover the chart to see every line for that day.',
   gmv: 'Sales value of purchases that earned cashback. Excludes rejected attempts.',
   roc: 'Net GMV for each AED 1 of net cashback. It includes purchases customers would have made anyway.',
   cost: 'Cashback accrued in this period, minus cashback reversed after returns.',
@@ -1488,14 +1489,25 @@ const maKpis = (S, sel, all) => {
   </div>`;
 };
 
+/* daily points while the newest selected campaign is in its first three weeks: weekly points would leave the chart empty */
+const maDaily = (S) => {
+  const end = DEMO ? todayISO() : MA_ASOF;
+  const st = S.map((x) => x.c.start).filter(Boolean).sort()[0];
+  if (!st || diffDays(st, end) >= 21 || !S.some((x) => x.d.sp.dy)) return null;
+  const last = diffDays(st, end) < 6 ? addDays(st, 6) : end, days = [];
+  for (let d = st; d <= last; d = addDays(d, 1)) days.push(d);
+  return { days, end };
+};
 const maChart = (S, all, firstWeek) => {
-  if (firstWeek) return `<div class="${MA_CARD} gap-4">${maTitle('Campaign performance', MA_TIPS.perf)}<div class="flex h-56 flex-col items-center justify-center gap-2 rounded-lg bg-gray-50 text-center">${ic('ph:chart-line-up', 'size-8 text-gray-600')}<p class="text-gray-1100 text-sm font-semibold">First week in progress</p><p class="text-sm text-gray-700">Weekly totals appear after the first full week ends on ${fmtMD(firstWeek)}.</p></div></div>`;
-  const weeks = maWeeksInPeriod(); const m = UI.ma.metric;
-  const lines = S.map((x) => { const i0 = all.indexOf(x.c); return { id: x.c.id, name: x.c.name, color: S.length === 1 ? MA_TOTAL : MA_COLORS[i0 % MA_COLORS.length], vals: weeks.map((w) => { const j = x.d.series.weeks.indexOf(w); return j < 0 ? null : x.d.series[m][j]; }) }; });
-  if (S.length > 1) lines.unshift({ id: 'all', name: S.length === all.length ? 'All campaigns' : `Selected (${S.length})`, color: MA_TOTAL, total: true, vals: weeks.map((_, i) => lines.reduce((s, l) => s + (l.vals[i] || 0), 0)) });
+  const dl = maDaily(S);
+  if (firstWeek && !dl) return `<div class="${MA_CARD} gap-4">${maTitle('Campaign performance', MA_TIPS.perf)}<div class="flex h-56 flex-col items-center justify-center gap-2 rounded-lg bg-gray-50 text-center">${ic('ph:chart-line-up', 'size-8 text-gray-600')}<p class="text-gray-1100 text-sm font-semibold">First week in progress</p><p class="text-sm text-gray-700">Weekly totals appear after the first full week ends on ${fmtMD(firstWeek)}.</p></div></div>`;
+  const weeks = dl ? dl.days : maWeeksInPeriod(); const m = UI.ma.metric, mi = m === 'red' ? 1 : 0;
+  const dayVal = (x, d) => (!x.d.sp.dy || d < x.c.start || d > dl.end ? null : ((x.d.sp.dy[d] || [0, 0])[mi]));
+  const lines = S.map((x) => { const i0 = all.indexOf(x.c); return { id: x.c.id, name: x.c.name, color: S.length === 1 ? MA_TOTAL : MA_COLORS[i0 % MA_COLORS.length], vals: weeks.map((w) => { if (dl) return dayVal(x, w); const j = x.d.series.weeks.indexOf(w); return j < 0 ? null : x.d.series[m][j]; }) }; });
+  if (S.length > 1) lines.unshift({ id: 'all', name: S.length === all.length ? 'All campaigns' : `Selected (${S.length})`, color: MA_TOTAL, total: true, vals: weeks.map((_, i) => (lines.every((l) => l.vals[i] == null) ? null : lines.reduce((s, l) => s + (l.vals[i] || 0), 0))) });
   const vis = lines.filter((l) => !UI.ma.hidden.includes(String(l.id)));
   const max = Math.max(1, ...vis.flatMap((l) => l.vals.filter((v) => v != null)));
-  const step = (() => { const raw = max / 4; const mag = 10 ** Math.floor(Math.log10(raw)); return [1, 1.5, 2, 2.5, 3, 5, 7.5, 10].map((k) => k * mag).find((v) => v >= raw); })();
+  const step = (() => { const raw = max / 4; const mag = 10 ** Math.floor(Math.log10(raw)); const v = [1, 1.5, 2, 2.5, 3, 5, 7.5, 10].map((k) => k * mag).find((v) => v >= raw); return m === 'red' ? Math.max(1, Math.ceil(v)) : v; })();   // redemptions are whole numbers
   const top = step * 4, W = Math.max(320, Math.round(UI.ma.cw || 900)), H = 240, L = 64, R = 12, T = 10, B = 28;
   const x = (i) => L + (weeks.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (weeks.length - 1));
   const y = (v) => T + (1 - v / top) * (H - T - B);
@@ -1504,11 +1516,11 @@ const maChart = (S, all, firstWeek) => {
   const every = Math.ceil(weeks.length / Math.max(2, Math.floor((W - L - R) / 64)));
   const xl = weeks.map((w, i) => (i % every ? '' : `<text x="${x(i)}" y="${H - 8}" text-anchor="${x(i) > W - R - 24 ? 'end' : 'middle'}" class="ma-ax">${parseD(w).getDate()} ${MONTHS[parseD(w).getMonth()]}</text>`)).join('');
   const path = (l) => { let d = '', on = false; l.vals.forEach((v, i) => { if (v == null) { on = false; return; } d += `${on ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; on = true; }); return `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="${l.total ? 2.6 : 1.6}" stroke-linejoin="round" stroke-linecap="round"/>`; };
-  window.__maChart = { weeks, lines: vis, x, y, W, H, L, R, m }; window.__maArgs = [S, all, firstWeek];
+  window.__maChart = { weeks, lines: vis, x, y, W, H, L, R, m, daily: !!dl }; window.__maArgs = [S, all, firstWeek];
   const legend = lines.length > 1 ? `<div class="flex flex-wrap gap-2">${lines.map((l) => `<button type="button" data-act="ma-line" data-id="${l.id}" class="ma-leg ${UI.ma.hidden.includes(String(l.id)) ? 'is-off' : ''}"><span style="background:${l.color}"></span>${esc(l.name)}</button>`).join('')}</div>` : '';
-  return `<div class="${MA_CARD} gap-4"><div class="flex items-center justify-between gap-4">${maTitle('Campaign performance', MA_TIPS.perf)}
+  return `<div class="${MA_CARD} gap-4"><div class="flex items-center justify-between gap-4">${maTitle('Campaign performance', dl ? MA_TIPS.perfDay : MA_TIPS.perf)}
     <div class="ma-seg">${[['gmv', 'GMV'], ['red', 'Redemptions']].map(([k, l]) => `<button type="button" data-act="ma-metric" data-m="${k}" class="${m === k ? 'is-on' : ''}">${l}</button>`).join('')}</div></div>
-    <div class="relative" id="ma-chart"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="block" style="width:100%;height:${H}px">${grid}${xl}<line id="ma-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#9a9a9a" stroke-dasharray="3 3" style="display:none"/>${vis.map(path).join('')}<g id="ma-dots"></g><rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="ma-hit"/></svg><div id="ma-hover" class="ma-hover" style="display:none"></div></div>
+    <div class="relative" id="ma-chart"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="block" style="width:100%;height:${H}px">${grid}${xl}<line id="ma-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#9a9a9a" stroke-dasharray="3 3" style="display:none"/>${vis.map(path).join('')}${dl ? vis.map((l) => l.vals.map((v, i) => (v == null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${l.total ? 3.5 : 3}" fill="${l.color}"/>`)).join('')).join('') : ''}<g id="ma-dots"></g><rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="ma-hit"/></svg><div id="ma-hover" class="ma-hover" style="display:none"></div></div>
     ${legend}</div>`;
 };
 
@@ -1652,7 +1664,7 @@ const maMount = () => {
     const xi = ch.x(i); cross.setAttribute('x1', xi); cross.setAttribute('x2', xi); cross.style.display = '';
     dots.innerHTML = ch.lines.filter((l) => l.vals[i] != null).map((l) => `<circle cx="${xi}" cy="${ch.y(l.vals[i])}" r="${l.total ? 4 : 3}" fill="#fff" stroke="${l.color}" stroke-width="2"/>`).join('');
     const w0 = parseD(ch.weeks[i]), w1 = parseD(addDays(ch.weeks[i], 6));
-    const range = w0.getMonth() === w1.getMonth() ? `${w0.getDate()}–${w1.getDate()} ${MONTHS[w1.getMonth()]}` : `${w0.getDate()} ${MONTHS[w0.getMonth()]} – ${w1.getDate()} ${MONTHS[w1.getMonth()]}`;
+    const range = ch.daily ? `${w0.getDate()} ${MONTHS[w0.getMonth()]}` : w0.getMonth() === w1.getMonth() ? `${w0.getDate()}–${w1.getDate()} ${MONTHS[w1.getMonth()]}` : `${w0.getDate()} ${MONTHS[w0.getMonth()]} – ${w1.getDate()} ${MONTHS[w1.getMonth()]}`;
     box.innerHTML = `<div class="mb-1.5 text-xs font-semibold text-gray-1100">${range}</div>${ch.lines.map((l) => `<div class="flex items-center justify-between gap-4 text-xs"><span class="flex min-w-0 items-center gap-1.5 text-gray-800"><i style="background:${l.color}"></i><span class="truncate">${esc(l.name)}</span></span><span class="text-gray-1100 font-semibold">${l.vals[i] == null ? '–' : ch.m === 'red' ? maFmt(l.vals[i]) : maAED(l.vals[i])}</span></div>`).join('')}`;
     box.style.display = 'block';
     const left = (xi / ch.W) * r.width; const right = left > r.width / 2;
@@ -2566,7 +2578,7 @@ render();
     var t = statRow(c), e = t && t.extra; if (!e || e.cust == null) return null;
     var q = +t.q || 0, cu = +e.cust || 0;
     return { gmv: +t.spend || 0, red: q, cust: cu, acc: +t.acc || 0, rev: +t.rev || 0, hold: +t.hold || 0, dnq: e.dnq || [0, 0, 0, 0],
-      funnel: e.funnel || [0, 0, 0], repeat: cu ? (q - cu) / cu : 0, trans: e.trans, freq: e.freq, bucket: e.bucket, wk: e.wk || {} };
+      funnel: e.funnel || [0, 0, 0], repeat: cu ? (q - cu) / cu : 0, trans: e.trans, freq: e.freq, bucket: e.bucket, wk: e.wk || {}, dy: e.dy || null };
   };
   window.__PS_SERIES = function (sp, weeks) {   // the weekly totals; a week outside the chart goes to the nearest week on it
     if (!sp || !sp.wk || !weeks.length) return null;
