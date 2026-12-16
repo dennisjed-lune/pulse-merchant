@@ -491,7 +491,7 @@ const seedDemo = () => {
     C(211, 89, 'Double Cashback Week', 'acquire_new_customers', 'rejected', { pct: 20, cap: 10, budget: 15000, start: t(-62), end: t(-55), sent: t(-70), ch: 'in_store', reason: 'Cap too low, off calendar' }),
   ];
   return {
-    v: 7, rev: 4, data: 'demo', day: T, authed: false, nextId: 400, nextMid: 1000,
+    v: 7, rev: 5, data: 'demo', day: T, authed: false, nextId: 400, nextMid: 1000,
     merchant: { name: 'Gulf Lifestyle Group', website: 'https://www.gulflifestyle.ae' },
     user: { email: 'dennis@gulflifestyle.ae', joined: t(-150) },
     team: ['dennis@gulflifestyle.ae', 'omar.h@gulflifestyle.ae', 'marketing@gulflifestyle.ae'],
@@ -628,7 +628,7 @@ const seed = () => {
 const KEY = DEMO ? 'lunePulseMerchantDemo-shared' : 'lunePulseMerchantDemo';
 let DB;
 try { DB = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { DB = null; }
-if (!DB || DB.v !== 7 || (DEMO && (DB.day !== todayISO() || DB.rev !== 4))) DB = seed();   // the shared demo re-dates itself each day
+if (!DB || DB.v !== 7 || (DEMO && (DB.day !== todayISO() || DB.rev !== 5))) DB = seed();   // rev 5: the demo user is dennis@gulflifestyle.ae (16 Dec 2026)   // the shared demo re-dates itself each day
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { /* storage blocked: demo still works in memory */ } };
 
 const brandById = (id) => DB.brands.find((b) => b.id === Number(id));
